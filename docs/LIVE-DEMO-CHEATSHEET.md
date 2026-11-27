@@ -81,6 +81,20 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
 3. Shut down from **Ubuntu's menu → Power Off**, or close the VM window and choose **"Save the machine
    state"**. Never choose "Power off the machine".
 
+### Save the signed evidence (optional, any time the cluster runs)
+
+```bash
+make live-demo-evidence
+```
+It pulls the demo image's SBOM and provenance from the registry, verifies them with the public key,
+and saves them in a new folder `~/provbind-evidence/<date-time>/`, with:
+- the signature bundles;
+- the last run's verification records and envelopes;
+- a `README.txt` that lists the files and gives the Rekor entry's web address.
+
+It prints the folder's name; read the list with `cat <that folder>/README.txt`. No private key is
+involved.
+
 ### Problems
 
 | You see | Do this |
