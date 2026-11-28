@@ -793,6 +793,42 @@ au-2 0/5, and 0/5 in each of the six benign scenarios. PROVBIND without ML-B cat
 runtime attack runs and 25 with it (§10.3, E1), so ML-B accounts for exactly attack-2's five. The
 retraining history is in `docs/ROLE1-SUPERVISOR-QUESTIONS-2026-10-05.md` (opt-cmp3, then `run-final`).
 
+**Dependencies.** Three of these insertions need fixes from Section 10.6 first:
+- R1 needs M7 (it names the Low-severity outside-closure record);
+- R2-2b needs M4 and M5 (it names CONFIGURED, and denies egress declarations that the abstract claims);
+- R3 needs M9 (the behavioural path includes the range guard).
+
+### 10.6 Correctness review of the conference version (28 November 2026)
+
+The conference version (`PROVBIND_ConfV.pdf`, 8 pages) was checked against this repository's results and code
+before the reviewer's requests (Section 10.5) are applied.
+- **Correct:** every evaluation number, every cell of Tables I to III and the counts in Figs. 2 and 3.
+- **Wrong:** several design statements describe parts the prototype does not have, or did not use.
+
+Replacement text and VM checks: `docs/REPORT-CONFV-FIXES.md`.
+
+| # | Where | Change | Why |
+|---|---|---|---|
+| M1 | III-B | Add Phase 6 (trust re-evaluation) | The text announces six phases and describes five; component 7, contribution 4 and Experiment 4 have no phase |
+| M2 | Phase 2, Experiment 4 | "verifies but does not block"; not "rejecting at admission" | No admission webhook or policy; the controller verifies at container start and flags (Sprint Handoff 1.3) |
+| M3 | Phase 4 Step 1, Fig. 1 | Drop the Cuckoo filter, or say it was left out | Off by default; CF-05 doubled per-event latency |
+| M4 | Abstract, after Eq. (32) | Egress is an operator allow list; $N_I^{decl} = \emptyset$ | The envelope has no egress field; D_net checks `testbed/egress.json` |
+| M5 | Eqs. (33), (60) | Add CONFIGURED | The contract, verifier and scorer use three origins; R2-2b names CONFIGURED |
+| M6 | Eqs. (28)–(30) | $C_I^{decl} = \emptyset$, no $C_I^{K8s}$ cap, all INFERRED | `compiler/caps.py` |
+| M7 | Phase 4 Step 2, Section IV | Path-only mode; outside-closure records at Low; the counting rule | No runtime hash; three of six benign scenarios produce Low records; only alerts above Low count |
+| M8 | Phase 3 Step 4 | The graph has no CONTAINER or PROCESS vertices | `alerts/attribute.py` writes image, layer, file and package only |
+| M9 | Eq. (49) | Add the range guard | On by default in `node/mlb.py`; the forest alone missed attack-2's burst on synthetic data |
+| M10 | Experiment 3, Table I, VII | "names", unless the 15 alerts are checked against the build | DS3's M3, still open |
+| M11 | Conclusion | DeSFAM\*'s omissions (F1 0.92 bound), the 0/30 bound, untested builder and transparency checks, no UDP or runtime hashes | DS3's M1, dropped again |
+| S1–S11 | Various | Bundle commitment as realised; kernel-side rate limits; VM and emulated key state; Ryu\* trained on rk-2 and rk-3; abstract's trust claim; "five repetitions"; F1 ordering; Falco's trust-run alerts; ru-5 sends a digest; $s_c$; three citations | See the fixes document |
+
+Open checks on the demo VM:
+- which ML-B rule caught attack-2;
+- whether `run-final`'s capabilities came from ML-A or the allowlist;
+- the 15 attributions against the build.
+
+Not checked: the authors of reference [30], because arxiv.org is blocked in the cloud session.
+
 ---
 
 ## 11. What will not be finished before the presentation
@@ -896,3 +932,4 @@ Take every citation's exact form from its source; do not reconstruct one from me
 | 1.2 | 9 Oct 2026 | Section 10: results of the final evaluation filled in (Event hooks, Evaluation plan, Results), with the proposed Results section (10.1) and citations (10.2). The citations were then checked against their publishers' listings: only sources from 2020 on, full author lists and DOIs, SynthChain under its ACM CCS 2026 title, Kozachok et al. marked as a preprint |
 | 1.3 | 12 Oct 2026 | Section 10.3: the experiment plan for the paper (E1–E4 headline, E5–E8 supporting) and the further updates to the draft; EV-08 (Ryu-E), OH-07 (Her et al.'s network test) and OH-08 (policy update time) added to Sections 3.11 and 3.12 and the registry; Section 10.2: Her et al. (IEEE Access 2025) and Zhou et al. (Mathematics 2026) added, the RITECH entry checked against its full text, reference [17] corrected (first author J. Ryu, DOI), DeSFAM [24] and SST-LOF [25] checked against their full texts; E7 and E8 results recorded in Section 10.3 |
 | 1.4 | 28 Nov 2026 | Section 10.4: review of the report draft DS3 (30 October). Section 10.5: the reviewer's four requests (what PROVBIND cannot catch by design; whether the missed attacks could be caught; ML-A's training data and held-out accuracy, reproduced; InferEgress as a rule set; ML-B's counts on the in-envelope and benign runs), with the text to insert and its sources |
+| 1.5 | 28 Nov 2026 | Section 10.6: correctness review of the conference version against the repository (11 must-fix, 11 should-fix), with replacement text in `docs/REPORT-CONFV-FIXES.md`; Section 10.5 notes which insertions depend on those fixes |
