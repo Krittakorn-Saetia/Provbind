@@ -682,6 +682,117 @@ Proposed changes, with replacement text, in `docs/REPORT-DS3-FIXES.md`:
 
 Still to check by hand: the authors of [31] (SynthChain) against the arXiv page.
 
+### 10.5 Reviewer requests on the paper (28 November 2026)
+
+Four requests from the reviewer's email, with the text to insert and the facts behind each. Each
+insertion is placed by the sentence it follows; the reviewer's line numbers refer to their copy.
+
+**R2-1. What PROVBIND cannot catch by design.** In "Adversary and Trust Assumptions", after "…are
+outside scope.":
+
+```latex
+\textbf{What PROVBIND cannot detect by design.} The envelope is compiled from the admitted
+artifact, so whatever that artifact declares is trusted. Malicious code shipped inside a signed,
+declared package therefore becomes part of the envelope, and PROVBIND detects it only when it acts
+outside the envelope: when it executes or loads files that no layer of the image contains, connects
+to destinations outside the egress policy, writes files that the image declares, or uses
+capabilities that the envelope does not expect. A payload that stays within this boundary, for
+example one that only reads data and sends it to an allowed destination, is not detected at run
+time; once an advisory names its package, the trust re-evaluation withdraws trust in the image
+instead. PROVBIND is therefore most effective against code that is added or changed after
+deployment.
+```
+
+The four behaviours are the detection classes `D_exec`/`D_load` undeclared, `D_net`, `D_write` and
+`D_cap` (`node/verify.py`).
+
+**R1. Could the missed attacks be caught?** In Experiment 2, after "…therefore expected by
+construction.":
+
+```latex
+Of the three misses, only au-2 is a limit of the design: its program is generated at build time and
+signed with the image, so the envelope accepts it as part of the artifact, and it surfaces only as a
+Low-severity outside-closure record when it runs. The other two misses are limits of the signals
+PROVBIND collects rather than of the approach. rk-2 issues the system calls of two kernel exploits
+(\texttt{waitid} and \texttt{splice}) through declared programs, and ru-5 reads the pod's
+service-account token and sends its digest to an allowed in-cluster address. PROVBIND records program
+starts, code loads, file writes, capability checks and TCP connections, but neither system calls nor
+file reads. Both might be caught with extra signals: system-call events (DeSFAM-E, which watches
+system calls, flagged both in all five runs, but also 23 of the 30 benign runs) or reads of secret
+files such as service-account tokens. We leave these signals to future work.
+```
+
+Sources: `testbed/demo-app/tier2.py` (`kernel_cve_shape`, `credential_read`); the write policies keep
+only `MAY_WRITE` (`node/tetragon/*write.yaml`); DeSFAM-E's counts are in
+`docs/figures/data/final-2026-10-09/detection_by_scenario.csv`.
+
+**R2-2a. What LightGBM was trained on.** After "where $\theta_C$ is the inference threshold.":
+
+```latex
+The model was trained on dataset D1: 22 container images (21 widely used public images, such as
+nginx, PostgreSQL and Redis, and our demo application), each run twice for 120~s in a default
+Kubernetes pod while Tetragon recorded every granted capability check. An image's labels are the
+capabilities it used: seven distinct capabilities, 1.36 per image on average, and the two runs
+disagreed for three images. The features are 46 fixed values from the image configuration, the
+packages, the execution closure and the deployment context, plus indicators for the image's
+packages. Only capabilities used by at least three images were learned (\texttt{CAP\_DAC\_OVERRIDE},
+\texttt{CAP\_FOWNER}, \texttt{CAP\_SETGID} and \texttt{CAP\_SETUID}); rarer ones are never
+predicted. In 5-fold cross-validation repeated three times, with folds split by image and
+$\theta_C = 0.5$, the model reached a micro-F1 of $0.52 \pm 0.09$, a macro-F1 of $0.28 \pm 0.05$
+and a subset accuracy of $0.42 \pm 0.02$ on held-out images: it missed 52\% of the capabilities the
+images used, and 44\% of its predictions were not used. This is better than a curated per-package
+allowlist, which predicted none of the used capabilities, but on subset accuracy it is below
+predicting no capability at all (0.50). With 22 images it is therefore a feasibility result, not a
+validated predictor. Its predictions stay labelled INFERRED, and no result in our evaluation depends
+on them, since no scenario targets capability use.
+```
+
+Sources: `ml/data/labels.jsonl` and `ml/data/dataset.jsonl` (22 images, committed 30 September);
+`testbed/profile_corpus.sh` (two 120 s runs per image); MLA-03 (label noise) and MLA-04/MLA-05
+(the metrics and baselines), reproduced on 28 November with
+`python -m ml.train --data ml/data/dataset.jsonl`. Every $\theta_C$ from 0.2 to 0.8 gives the same
+metrics. MLA-07 (D_cap false alarms with ML-A against the allowlist) was run only on synthetic data,
+so the paper does not cite it.
+
+**R2-2b. Is InferEgress a model or rules?** After "…explicit authenticated restrictions.":
+
+```latex
+InferEgress is not a trained model. Neither the SBOM nor the provenance states network
+destinations, and ML-A predicts capabilities only, so in the prototype the egress expectation is a
+rule set: an operator-supplied allow list of destination address ranges, optionally with ports,
+checked against every TCP connection attempt that the sensor reports. In our evaluation the list
+allowed only the private and loopback ranges (\texttt{10.0.0.0/8}, \texttt{172.16.0.0/12},
+\texttt{192.168.0.0/16} and \texttt{127.0.0.0/8}), so any connection to a public address raised
+$D_{net}$. Such detections carry the origin CONFIGURED, separate from AUTHENTICATED and INFERRED;
+UDP traffic is not checked.
+```
+
+Sources: the compiler has no egress code; `node/verify.py` (`Egress`: "the envelope has no egress set
+yet (M8), so D_net checks this list, and its detections carry origin CONFIGURED"); `testbed/egress.json`;
+the connect policy hooks `tcp_connect` (E8).
+
+**R3. The Isolation Forest on its own.** In Experiment 2, replace ", though its detection rate on
+other in-envelope attacks was not measured" with:
+
+```latex
+; across the four attack types that stay inside the envelope (attack-2, rk-2, ru-5 and au-2;
+20 runs), it flagged only attack-2's write bursts (5 of 20 runs), and it flagged none of the
+30 benign runs
+```
+
+Optional, for completeness:
+
+```latex
+The model had to be retrained when the sensor's policies changed: trained on events recorded under
+the original policies, it raised 2 false alarms in 25 benign runs under the rate-limited ones, and
+none after retraining (0 of 55 held-out windows).
+```
+
+Checked in `run-final` (9 October, `detection_by_scenario.csv`): attack-2 5/5, rk-2 0/5, ru-5 0/5,
+au-2 0/5, and 0/5 in each of the six benign scenarios. PROVBIND without ML-B catches 20 of the 40
+runtime attack runs and 25 with it (§10.3, E1), so ML-B accounts for exactly attack-2's five. The
+retraining history is in `docs/ROLE1-SUPERVISOR-QUESTIONS-2026-10-05.md` (opt-cmp3, then `run-final`).
+
 ---
 
 ## 11. What will not be finished before the presentation
@@ -784,3 +895,4 @@ Take every citation's exact form from its source; do not reconstruct one from me
 | 1.1 | 27 Sep 2026 | Section 12 added: every dataset (D1–D8) with source, access, risk and tests, plus handling rules for real malicious samples. ML-B benign run lengthened to at least 3 hours, with a threshold rule for small validation sets |
 | 1.2 | 9 Oct 2026 | Section 10: results of the final evaluation filled in (Event hooks, Evaluation plan, Results), with the proposed Results section (10.1) and citations (10.2). The citations were then checked against their publishers' listings: only sources from 2020 on, full author lists and DOIs, SynthChain under its ACM CCS 2026 title, Kozachok et al. marked as a preprint |
 | 1.3 | 12 Oct 2026 | Section 10.3: the experiment plan for the paper (E1–E4 headline, E5–E8 supporting) and the further updates to the draft; EV-08 (Ryu-E), OH-07 (Her et al.'s network test) and OH-08 (policy update time) added to Sections 3.11 and 3.12 and the registry; Section 10.2: Her et al. (IEEE Access 2025) and Zhou et al. (Mathematics 2026) added, the RITECH entry checked against its full text, reference [17] corrected (first author J. Ryu, DOI), DeSFAM [24] and SST-LOF [25] checked against their full texts; E7 and E8 results recorded in Section 10.3 |
+| 1.4 | 28 Nov 2026 | Section 10.4: review of the report draft DS3 (30 October). Section 10.5: the reviewer's four requests (what PROVBIND cannot catch by design; whether the missed attacks could be caught; ML-A's training data and held-out accuracy, reproduced; InferEgress as a rule set; ML-B's counts on the in-envelope and benign runs), with the text to insert and its sources |
