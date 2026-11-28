@@ -41,6 +41,9 @@ alerts were read, and its caption says the rebuilt systems are described from th
 `--plain-names`: the rebuilt systems are labelled by their papers' names (DeSFAM\*, Ryu et al.\*, Confine\*)
 instead of DeSFAM-E and the like, which a reader could take for the experiment numbers E1 to E8. `--no-mlb` leaves
 the optional PROVBIND + ML-B bar out of figure 1; the paper gives its 7 hours of training traffic in the text.
+`--column` draws figure 1 for one column at full size: 3.5 in wide and about 2 in tall, with larger type and no
+title, since the caption carries it. The conference version includes it with `\includegraphics[width=\columnwidth]`;
+without the option the figure is nearly square and must be shrunk to fit, which makes its text too small.
 
 | File | Experiment | Shows | Supervisor's question |
 |---|---|---|---|

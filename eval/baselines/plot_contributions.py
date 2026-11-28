@@ -416,6 +416,7 @@ FOOTERS = True                                  # --no-footer: the paper's LaTeX
 MEASURED_ONLY = False                           # --measured-only: figure 3 shows only the systems whose alerts were read
 PLAIN_NAMES = False                             # --plain-names: the papers' names, not our -E labels (for the paper)
 NO_MLB = False                                  # --no-mlb: figure 1 without the optional PROVBIND + ML-B bar
+COLUMN = False                                  # --column: figure 1 laid out for one column at full size, no title
 PLAIN = {"Confine-E": "Confine", "DeSFAM-E": "DeSFAM", "Ryu-E": "Ryu et al.", "Sig-only": "Signature check"}
 
 
@@ -490,33 +491,39 @@ def fig1_c1_measured(d, path, dpi):
     ready = c1_readiness_measured(d["prep"])
     if NO_MLB:                               # the paper states ML-B's training time in the text instead
         ready = [r for r in ready if r["system"] != "PROVBIND + ML-B"]
-    fig, a = plt.subplots(figsize=(3.6, 0.62 * len(ready) + 0.9))
+    # --column: one IEEE column (3.5 in) at full size, wider than tall, larger type, the title left to the caption
+    size, f_val, f_note, f_tick, f_axis, bar, note_dy = (
+        ((3.5, 0.40 * len(ready) + 0.42), 7.6, 6.6, 8, 7, 0.42, -0.35) if COLUMN
+        else ((3.6, 0.62 * len(ready) + 0.9), 6.8, 6, 7, 6.5, 0.45, -0.36))
+    fig, a = plt.subplots(figsize=size)
     ys = list(range(len(ready)))[::-1]
     vals = [r["seconds"] for r in ready if r["seconds"]]
-    lo, hi = (min(vals) / 3 if vals else 1), (max(vals) * 40 if vals else 3600)
+    lo, hi = (min(vals) / 3 if vals else 1), (max(vals) * (80 if COLUMN else 40) if vals else 3600)
     for y, r in zip(ys, ready):
         if r["seconds"] is None:
-            a.text(lo * 1.15, y + 0.08, "0 s: no per-image step (generic rules)", va="center", fontsize=6.8,
+            a.text(lo * 1.15, y + 0.08, "0 s: no per-image step (generic rules)", va="center", fontsize=f_val,
                    color=INK2, style="italic")
-            a.text(lo * 1.15, y - 0.3, "0 packages analysed", va="center", fontsize=6, color=INK2)
+            a.text(lo * 1.15, y - 0.3, "0 packages analysed", va="center", fontsize=f_note, color=INK2)
             continue
-        a.barh(y, r["seconds"] - lo, height=0.45, left=lo, color=S1, edgecolor=SURFACE, linewidth=1)
-        a.text(r["seconds"] * 1.12, y + 0.04, _fmt_exact(r["seconds"]), va="center", fontsize=6.8, color=INK)
-        a.text(lo * 1.15, y - 0.36, r["note"], va="center", fontsize=6, color=INK2)
+        a.barh(y, r["seconds"] - lo, height=bar, left=lo, color=S1, edgecolor=SURFACE, linewidth=1)
+        a.text(r["seconds"] * 1.12, y + 0.04, _fmt_exact(r["seconds"]), va="center", fontsize=f_val, color=INK)
+        a.text(lo * 1.15, y + note_dy, r["note"], va="center", fontsize=f_note, color=INK2)
     a.set_xscale("log")
     a.set_xlim(lo, hi)
     ticks = [t for t in (1, 10, 60, 600, 3600, 36000) if lo <= t <= hi]
     a.set_xticks(ticks)
     a.set_xticklabels([{1: "1 s", 10: "10 s", 60: "1 min", 600: "10 min", 3600: "1 h", 36000: "10 h"}[t] for t in ticks],
-                      fontsize=6.5)
-    a.set_xlabel("seconds, log scale", fontsize=6.5)
+                      fontsize=f_axis)
+    a.set_xlabel("seconds, log scale", fontsize=f_axis)
     a.minorticks_off()
     a.set_ylim(-0.8, len(ready) - 0.4)
     a.set_yticks(ys)
-    a.set_yticklabels([_tick(r.get("label", r["system"]), KIND.get(r["system"], "measured")) for r in ready], fontsize=7)
+    a.set_yticklabels([_tick(r.get("label", r["system"]), KIND.get(r["system"], "measured")) for r in ready],
+                      fontsize=f_tick)
     a.tick_params(axis="y", length=0)
     _grid(a, "x")
-    a.set_title("Time until a new image is protected (measured)", loc="left", fontsize=8, color=INK, pad=6)
+    if not COLUMN:
+        a.set_title("Time until a new image is protected (measured)", loc="left", fontsize=8, color=INK, pad=6)
     train = next((r.get("train_s") for r in ready if r.get("train_s")), None)
     _footer(fig, ["C1. Every time was measured on our VM. PROVBIND compiles its specification",
                   "from signed build evidence once per image digest and protects the image from",
@@ -1433,9 +1440,13 @@ def main(argv=None) -> int:
     ap.add_argument("--no-footer", action="store_true",
                     help="leave out the note under each figure and test-plan references (for the paper, where the "
                          "LaTeX caption carries the note)")
+    ap.add_argument("--column", action="store_true",
+                    help="figure 1: lay it out for one column at full size (3.5 in wide, larger type, no title: "
+                         "the caption carries it), for the paper")
     args = ap.parse_args(argv)
-    global FOOTERS, MEASURED_ONLY, PLAIN_NAMES, NO_MLB
+    global FOOTERS, MEASURED_ONLY, PLAIN_NAMES, NO_MLB, COLUMN
     FOOTERS, MEASURED_ONLY, PLAIN_NAMES, NO_MLB = not args.no_footer, args.measured_only, args.plain_names, args.no_mlb
+    COLUMN = args.column
     extra = {}
     try:
         if args.ryu:

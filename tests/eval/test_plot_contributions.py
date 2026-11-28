@@ -146,6 +146,21 @@ def test_no_mlb_draws_figure_1_without_the_optional_bar(tmp_path):
     assert pc.NO_MLB is False
 
 
+def test_column_draws_figure_1_for_one_column_at_full_size(tmp_path):
+    pytest.importorskip("matplotlib")
+    data = "docs/figures/data/final-2026-10-09"
+    size = lambda png: struct.unpack(">II", png.read_bytes()[16:24])
+    name = "fig1_c1_specification.png"
+    paper = ["--data", data, "--dpi", "100", "--no-mlb", "--no-footer"]
+    assert pc.main(paper + ["--out", str(tmp_path / "pack")]) == 0
+    assert pc.main(paper + ["--out", str(tmp_path / "column"), "--column"]) == 0
+    (w0, h0), (w1, h1) = size(tmp_path / "pack" / name), size(tmp_path / "column" / name)
+    assert w1 / h1 > 1.4 > w0 / h0          # wider than tall: full column width without growing taller
+    assert w1 <= 3.6 * 100                  # one IEEE column (3.5 in), give or take the tight crop
+    assert pc.main(["--data", data, "--dpi", "60", "--out", str(tmp_path / "again")]) == 0
+    assert pc.COLUMN is False                                          # every run sets it afresh
+
+
 def test_plain_names_label_the_rebuilt_systems_by_their_papers(monkeypatch):
     assert pc._tick("DeSFAM-E", "estimated") == "DeSFAM-E*"
     monkeypatch.setattr(pc, "PLAIN_NAMES", True)

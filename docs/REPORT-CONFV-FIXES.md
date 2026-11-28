@@ -14,11 +14,14 @@ of the insertions depend on fixes here; see "How these fixes meet the reviewer's
 
 **Length.** These were tested on the paper's own source (28 November):
 - The texts below, with the reviewer's insertions at full length, take the paper from 8 pages to 10.
-- The short versions, with redundant sentences cut, give 9 pages.
+- `docs/REPORT-CONFV-LINES.md` keeps it at 8, with a larger Fig. 2 as the professor asked:
+  - short versions of the texts;
+  - Fig. 2 redrawn for one column (`plot_contributions --column`);
+  - Table I removed, since its numbers are in the text;
+  - 26 short equations moved into their sentences;
+  - a few repeated sentences cut.
 
-`docs/REPORT-CONFV-LINES.md` gives the short versions, step by step with line numbers. Getting back to 8 pages needs
-about one more column cut, for example Fig. 2 or Table I, whose numbers are also in the text. The long texts here
-remain the reference for the response letter.
+The long texts here remain the reference for the response letter.
 
 - **M**: must fix. The paper says something the prototype or the results do not support.
 - **S**: should fix. A reviewer would ask.
