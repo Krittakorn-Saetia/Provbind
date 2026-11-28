@@ -822,6 +822,11 @@ Replacement text and VM checks: `docs/REPORT-CONFV-FIXES.md`.
 | M11 | Conclusion | DeSFAM\*'s omissions (F1 0.92 bound), the 0/30 bound, untested builder and transparency checks, no UDP or runtime hashes | DS3's M1, dropped again |
 | S1–S11 | Various | Bundle commitment as realised; kernel-side rate limits; VM and emulated key state; Ryu\* trained on rk-2 and rk-3; abstract's trust claim; "five repetitions"; F1 ordering; Falco's trust-run alerts; ru-5 sends a digest; $s_c$; three citations | See the fixes document |
 
+**Applying the fixes.** `docs/REPORT-CONFV-LINES.md` gives every change, with the reviewer's insertions, as 37
+steps with the source's line numbers. Its texts are the short versions:
+- the full-length texts make the paper 10 pages, the short ones 9 (the received version is 8);
+- reaching 8 needs about one more column cut, the authors' choice.
+
 Open checks on the demo VM:
 - which ML-B rule caught attack-2;
 - whether `run-final`'s capabilities came from ML-A or the allowlist;
