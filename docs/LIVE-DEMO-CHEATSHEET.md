@@ -59,8 +59,9 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
    ```bash
    make live-demo-data
    ```
-2. **You should see:** page 1 of 4, the evaluation's 19 scenarios with PROVBIND's result for each. Press
-   **Enter** for each next page: the 22 ML-A images, the ML-B windows, and the demo image's SBOM packages.
+2. **You should see:** page 1 of 5, the dataset folders: each file with its size and rows. Press **Enter**
+   for each next page: the evaluation's 19 scenarios with PROVBIND's result for each, the 22 ML-A images,
+   the ML-B windows, and the demo image's SBOM packages.
 3. **Say:** *"95 runs over 19 scenarios: 40 runtime attacks, 25 trust problems, 30 benign runs, all with
    harmless test code. PROVBIND caught 50 of the 65 attack runs and flagged none of the benign ones."*
 4. After the last page, type `make live-demo-board` again in terminal 2.
@@ -117,8 +118,8 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
    state"**. Never choose "Power off the machine".
 
 ### Instead: a one-minute video (one terminal, recorded)
-Everything above, by itself, in about 50 s: the data, then the board with the steps, the log and the
-services' activity. The full guide is in `docs/LIVE-DEMO.md`, Section 1, *A one-minute video*.
+Everything above, by itself, in about 50 to 55 s: the dataset folders, the data, then the board with the
+steps, the log and the services' activity. The full guide is in `docs/LIVE-DEMO.md`, Section 1, *A one-minute video*.
 1. One terminal, full screen (**F11**):
    ```bash
    cd ~/Provbind && source .venv/bin/activate && make live-demo-video-check
@@ -130,8 +131,9 @@ services' activity. The full guide is in `docs/LIVE-DEMO.md`, Section 1, *A one-
 4. Record: `make live-demo-video`. Start the recorder (VirtualBox: **View → Recording**), press **Enter**,
    and do not touch anything. On the last frame (`✓ All 5 steps done in N s`), stop the recorder, then
    press any key: it prints how long the video took.
-5. **You should see**, in order: the data we used (8 s), then the board: the steps tick off one by one, the
-   alert appears, the log turns red for 4 s in the log act and then verifies again.
+5. **You should see**, in order: the dataset folders (5 s), the data we used (8 s), then the board: the
+   steps tick off one by one, the alert appears, the log turns red for 4 s in the log act and then
+   verifies again.
 6. Over a minute: `make live-demo-video PAUSE=1`. Well under: `make live-demo-video PAUSE=3`.
 
 ### Save the signed evidence (optional, any time the cluster runs)

@@ -5,9 +5,9 @@ local registry), and everything the audience sees is real: the cluster, the sens
 services. The only exception is plan B, a replay of an earlier run, and the screen says so.
 
 The audience watches one screen while you run the demo in another. Show them three things, in order:
-1. **The data we used** (`make live-demo-data`): the evaluation's 19 scenarios with PROVBIND's result for
-   each, the 22 images that trained the capability model, the behavioural model's windows, and the demo
-   image's SBOM. Enter turns the page.
+1. **The data we used** (`make live-demo-data`): first the dataset folders, as files, then the
+   evaluation's 19 scenarios with PROVBIND's result for each, the 22 images that trained the capability
+   model, the behavioural model's windows, and the demo image's SBOM. Enter turns the page.
 2. **The demo on the board** (`make live-demo-board`): what we have, the steps as they run, the newest
    alert and the hash-chained log.
 3. **The log** (`make live-demo-log`): everything PROVBIND wrote during the run, one line each, with
@@ -16,7 +16,7 @@ The audience watches one screen while you run the demo in another. Show them thr
 The older alert screen (`make live-demo-view`) shows only the alert cards.
 
 For a **video of a minute or less**, `make live-demo-video` shows all three in one full-screen terminal on
-the VM, by itself, in about 50 s: Section 1, *A one-minute video, recorded on the VM*.
+the VM, by itself, in about 50 to 55 s: Section 1, *A one-minute video, recorded on the VM*.
 
 The one-page version, with every setting and the steps from start to finish, is
 `docs/LIVE-DEMO-CHEATSHEET.md`. The briefing (the project, the demo in technical detail, the comparison,
@@ -53,7 +53,7 @@ Rekor log.
 
 1. Open two terminals in `~/Provbind` and run `source .venv/bin/activate` in both. Terminal 1 is the
    audience's, on the projector; terminal 2 is yours.
-2. **The data:** in terminal 1, `make live-demo-data`, and Enter for each of its four pages. The last page
+2. **The data:** in terminal 1, `make live-demo-data`, and Enter for each of its five pages. The last page
    reads the newest run folder, so practise once first (Section 4).
 3. **The demo:** in terminal 1, `make live-demo-board`; in terminal 2, `make live-demo`. It takes about a
    minute and ends with `done in N s`.
@@ -102,18 +102,20 @@ What it looks like, drawn from a sample run folder (made-up values, not a record
 
 ### The data screen
 
-`make live-demo-data` shows one page per dataset; Enter turns the page. Every number comes from a file in
-the repository, so it works without the cluster.
+`make live-demo-data` shows the dataset folders, then one page per dataset; Enter turns the page. Every
+number comes from a file in the repository, so it works without the cluster.
 
 | Page | What it shows | From |
 |---|---|---|
+| Files | the dataset folders, as when they are opened: each folder and what it is, its files with their size, their rows and what they hold; then the results file's header and the attack-1 row as stored, and some of the demo app's row in ML-A's corpus | `testbed/scenarios/`, `docs/figures/data/final-2026-10-09/`, `ml/data/`, `ml/data/mlb/<digest>/`, `run-demo/` |
 | 1 Scenarios | the evaluation's 19 scenarios, 5 runs each (40 runtime-attack runs, 25 trust-problem runs, 30 benign runs): what each one does and how many of its runs PROVBIND caught or flagged; the three it misses | `testbed/scenarios/`, `docs/figures/data/final-2026-10-09/detection_by_scenario.csv` |
 | 2 Images | ML-A's corpus: 22 images, the capabilities each used under Tetragon, the four that were learned, and one sample row of 46 features | `ml/data/dataset.jsonl` |
 | 3 Windows | ML-B's benign windows of the demo image (261 to train, 113 for the threshold, 140 held out) and one sample window of 20 features | `ml/data/mlb/<digest>/` |
 | 4 The demo image | what the live demo compiled its envelope from: layers, files, the SBOM's packages, with `requestz-helper` marked as the harmless stand-in | the newest `run-demo/envelopes/` |
 
-`python3 -m eval.demo_data --page scenarios` shows one page; without `--step`, all of them at once. Page 1,
-with the real numbers: `docs/figures/live-demo/data-preview-scenarios.png`.
+`python3 -m eval.demo_data --page scenarios` shows one page (`files`, `scenarios`, `images`, `windows`,
+`demo`); without `--step`, all of them at once. With the real numbers: the folders,
+`docs/figures/live-demo/video-files-preview.png`; page 1, `docs/figures/live-demo/data-preview-scenarios.png`.
 
 ### The live log
 
@@ -137,17 +139,20 @@ log and stops. What a run's log looks like, drawn from a sample run folder (made
 
 ### A one-minute video, recorded on the VM
 
-`make live-demo-video` runs the whole demo in one full-screen terminal, by itself, in about 50 s. You
-record the VM's screen while it runs.
+`make live-demo-video` runs the whole demo in one full-screen terminal, by itself, in about 50 to 55 s.
+You record the VM's screen while it runs.
 
 | Time | On the screen | Behind it |
 |---|---|---|
-| 0–8 s | **The data we used**, on one screen: the 19 scenarios with PROVBIND's result for each; beside them, ML-A's 22 images, ML-B's 514 windows and the demo image's SBOM | PROVBIND restarts on a fresh run folder |
-| 8 s to the end | **The board**, live: the data in three lines, what we have, the steps as they run, the newest alert, the hash-chained log, and the services' activity with Falco's alerts | the five acts, 2 s apart; in the log act the changed log stays on the board for 4 s |
+| 0–5 s | **The dataset folders**, as when they are opened: the scenario scripts, the results of the 95 runs, ML-A's corpus and ML-B's windows, each file with its size and rows, and lines as stored | nothing yet |
+| 5–13 s | **The data we used**, on one screen: the 19 scenarios with PROVBIND's result for each; beside them, ML-A's 22 images, ML-B's 514 windows and the demo image's SBOM | PROVBIND restarts on a fresh run folder |
+| 13 s to the end | **The board**, live: the data in three lines, what we have, the steps as they run, the newest alert, the hash-chained log, and the services' activity with Falco's alerts | the five acts, 2 s apart; in the log act the changed log stays on the board for 4 s |
 | the end | the last frame, `✓ All 5 steps done in N s`, until you press a key | the demo has ended; PROVBIND's services keep running |
 
-What it looks like, drawn from a sample run folder (made-up values, not a recorded run):
-`docs/figures/live-demo/video-data-preview.png` and `docs/figures/live-demo/video-board-preview.png`.
+What it looks like: the folders, `docs/figures/live-demo/video-files-preview.png`, and the data,
+`docs/figures/live-demo/video-data-preview.png`, with the repository's real files; the board,
+`docs/figures/live-demo/video-board-preview.png`, drawn from a sample run folder (made-up values, not a
+recorded run).
 
 **Once:**
 1. Set the VM's screen to 1920 × 1080 (Ubuntu: Settings → Displays). If you record with VirtualBox, check
@@ -163,7 +168,7 @@ What it looks like, drawn from a sample run folder (made-up values, not a record
 1. `make live-demo-video`. It prints the terminal's size and asks you to start the recorder.
 2. Start the recorder, then press **Enter**. The screen clears and the video runs by itself.
 3. On the last frame, stop the recorder, then press any key. The terminal then says how long it took:
-   `video: N s from the data screen to the last frame`.
+   `video: N s from the first screen to the last frame`.
 4. Cut the first and last second (the prompt, and the wait for your key) in any video editor, and check
    that the video is under a minute.
 
@@ -186,6 +191,7 @@ comes from `testbed/live-demo.conf`, and any can be given: `make live-demo-video
 |---|---|---|
 | `PAUSE` | `2` | seconds between acts. If the video ends well under a minute, `PAUSE=3` gives the audience more time to read; over a minute, `PAUSE=1` |
 | `LOG_HOLD_S` | `4` | seconds the changed log stays on the board in the log act |
+| `FOLDER_S` | `5` | seconds the dataset folders show, before the demo starts; `0` leaves them out |
 | `DATA_S` | `8` | seconds the data screen stays at least; it stays until the new run folder lists its steps |
 | `HOLD_S` | `2` | seconds the board keeps following after the last step |
 | `ACTS` | from the settings file | over a minute: leave one act out, e.g. `ACTS="envelope trust attack log"` |
@@ -198,6 +204,7 @@ does, so the video also works without sound):
 
 | On the screen | Point at |
 |---|---|
+| The folders | the dataset is these files in the repository: the 19 scenario scripts, the results of the 95 runs, the two training sets |
 | The data | 95 runs over 19 scenarios; 50 of the 65 attack and trust runs caught, none of the 30 benign runs flagged |
 | envelope | verified, and the envelope compiled in seconds with no training |
 | shell | an operator's shell: logged as Low, no alert; Falco alerts |

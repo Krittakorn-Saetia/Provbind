@@ -95,7 +95,7 @@ def test_step_mode_waits_for_enter_between_pages(tmp_path, monkeypatch, capsys):
     asked = []
     monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "")
     assert dd.main(["--step", "--no-color", "--width", "100", "--run", str(tmp_path)]) == 0
-    assert len(asked) == 3 and "page 2 of 4, images" in asked[0]
+    assert len(asked) == 4 and "page 2 of 5, scenarios" in asked[0]
 
 
 def test_summary_gives_the_board_the_results_and_the_training_sets(tmp_path):
@@ -142,3 +142,26 @@ def test_main_video_prints_the_one_screen(tmp_path, capsys):
     assert dd.main(["--video", "--no-color", "--width", "200", "--run", str(tmp_path)]) == 0
     out = capsys.readouterr().out
     assert "the data we used" in out and "─" * 200 in out and "4  THE DEMO IMAGE" in out
+
+
+def test_the_files_page_opens_the_dataset_folders(tmp_path):
+    out = dd.files_page(200, False, tmp_path / "run-demo", root=dd.ROOT)
+    page = text(out)
+    assert "testbed/scenarios/" in page and "D4: the 19 scenarios, one script each" in page
+    assert "attack.sh  attack2.sh  au2.sh" in page
+    row = next(line for line in out if "detection_by_scenario.csv" in line and "rows" in line)
+    assert "842 B" in row and "19 rows" in row and "runs flagged per scenario and system, out of 5" in row
+    assert "D4: the results of its 95 runs" in page and "more: README.md, figures.json" in page
+    assert any("dataset.jsonl" in line and "22 rows" in line and "46 features" in line for line in out)
+    assert any("train.jsonl" in line and "261 rows" in line for line in out)
+    assert any("heldout.jsonl" in line and "140 rows" in line for line in out)
+    assert "ml/data/mlb/4ce219578835…/" in page and "D2: ML-B's benign windows of the demo image" in page
+    assert "run-demo/" in page and "log/violations.jsonl (the hash-chained log)" in page
+    assert "scenario,test_plan_id,truth,known_or_unknown,runs,PROVBIND,Falco" in page        # as stored
+    assert "attack-1,R-U1,malicious,unknown,5,5" in page
+    assert '{"image": "localhost:5001/demo-app", "labels": ["CAP_DAC_OVERRIDE"], "features": {' in page
+    for width in (80, 120):
+        assert all(len(line) <= width for line in dd.files_page(width, False, tmp_path, root=dd.ROOT)), width
+    bare = text(dd.files_page(100, False, tmp_path / "run-demo", root=dd.ROOT, results=tmp_path / "none.csv",
+                              corpus=tmp_path / "none.jsonl", windows=tmp_path / "none", scenarios=tmp_path / "none"))
+    assert "run-demo/" in bare and "dataset.jsonl" not in bare                   # missing files: left out

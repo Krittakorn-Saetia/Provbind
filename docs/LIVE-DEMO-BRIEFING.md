@@ -97,17 +97,19 @@ package. Our pipeline built and signed it: 8 layers, 5,695 files, 109 packages.
   services, the sensor, the trust feeds), the steps with each one's result, the most severe alert of the
   latest step as a card, and the newest records of the hash-chained log, whose chain the board checks
   itself. The script records each step in `run-demo/logs/demo-steps.jsonl` for it.
-- **Data screen:** `make live-demo-data` (`eval/demo_data.py`), before the demo: the evaluation's 19
-  scenarios with PROVBIND's result for each, ML-A's 22 images, ML-B's windows, and the demo image's SBOM,
-  one page each, all read from files in the repository.
+- **Data screen:** `make live-demo-data` (`eval/demo_data.py`), before the demo: the dataset folders as
+  files (each with its size and rows), then the evaluation's 19 scenarios with PROVBIND's result for each,
+  ML-A's 22 images, ML-B's windows, and the demo image's SBOM, one page each, all read from files in the
+  repository.
 - **Live log:** `make live-demo-log` (`eval/demo_log.py`): the steps, what PROVBIND's services write, every
   alert-log record with its hash next to the one before it, and the log check breaking and recovering in
   the log act.
 - **Alert screen:** `make live-demo-view` (`eval/demo_view.py`). It shows one card per alert as it
   arrives, and a dim line for each Low record.
 - **One-minute video:** `make live-demo-video` (`scripts/live-demo-video.sh`) runs it all in one
-  full-screen terminal for a recording: the data on one screen while PROVBIND restarts, then the board,
-  which from 180 columns adds the data in three lines and the services' activity, until the last step.
+  full-screen terminal for a recording: the dataset folders, the data on one screen while PROVBIND
+  restarts, then the board, which from 180 columns adds the data in three lines and the services'
+  activity, until the last step.
 
 **What one `make live-demo` does before the acts**
 1. Stops the previous run's services.

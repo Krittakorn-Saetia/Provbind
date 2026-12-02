@@ -2,11 +2,13 @@
 
     python -m eval.demo_data --step                 # one dataset per page, Enter for the next (make live-demo-data)
     python -m eval.demo_data                        # every page at once
-    python -m eval.demo_data --page scenarios       # one page: scenarios, images, windows or demo
+    python -m eval.demo_data --page files           # one page: files, scenarios, images, windows or demo
     python -m eval.demo_data --video                # all four on one screen (make live-demo-video, 180+ columns)
 
 Every number comes from a file in this repository (or, for the demo page, the live demo's run folder):
 
+0. files: the datasets as the files they are, as when their folders are opened: each folder, its files
+   with their size, their rows and what they hold, and lines as stored.
 1. scenarios: the evaluation's 19 scenarios, 5 runs each (dataset D4, testbed/scenarios/), with what each
    one does and what PROVBIND did in its 5 runs (docs/figures/data/final-2026-10-09/detection_by_scenario.csv).
 2. images: ML-A's capability corpus (dataset D1, ml/data/dataset.jsonl): 22 images, the capabilities each
@@ -39,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "docs" / "figures" / "data" / "final-2026-10-09" / "detection_by_scenario.csv"
 CORPUS = ROOT / "ml" / "data" / "dataset.jsonl"
 WINDOWS = ROOT / "ml" / "data" / "mlb"
-PAGES = ("scenarios", "images", "windows", "demo")
+PAGES = ("files", "scenarios", "images", "windows", "demo")
 STANDIN = "requestz-helper"           # the harmless stand-in for a compromised dependency
 LEARNED_FROM = 3                      # ML-A learns the capabilities used by at least this many images
 VIDEO_WIDE = 160                      # columns from which --video puts pages 2-4 beside the scenarios
@@ -129,6 +131,113 @@ def count_lines(path: Path) -> int:
             return sum(chunk.count(b"\n") for chunk in iter(lambda: f.read(1 << 16), b""))
     except OSError:
         return 0
+
+
+# --- page 0: the datasets as files ---------------------------------------------------------------------------
+SCENARIO_DIR = ROOT / "testbed" / "scenarios"
+RESULT_NOTES = {"detection_by_scenario.csv": "runs flagged per scenario and system, out of 5",
+                "detection_by_system.csv": "TP, FP, FN, TN, precision, recall and F1 per system"}
+WINDOW_NOTES = {"train.jsonl": "the first 70% of the first benign run", "validation.jsonl": "the last 30%: sets "
+                "the threshold", "heldout.jsonl": "a second benign run, an hour later"}
+
+
+def size_of(path: Path) -> str:
+    try:
+        n: float = path.stat().st_size
+    except OSError:
+        return ""
+    for unit in ("B", "KB", "MB"):
+        if n < 1024 or unit == "MB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return ""
+
+
+def rows_in(path: Path) -> str:
+    if path.suffix not in (".csv", ".jsonl"):
+        return ""
+    n = count_lines(path) - (1 if path.suffix == ".csv" else 0)       # a CSV's first line is its header
+    return f"{max(n, 0):,} rows"
+
+
+def first_line(path: Path, match: str = "") -> str:
+    """The first line of a file that contains match, as stored."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return next((line.rstrip("\n") for line in f if match in line), "")
+    except OSError:
+        return ""
+
+
+def files_page(width: int, colour: bool, run: Path, root: Path = ROOT, results: Path = RESULTS,
+               corpus: Path = CORPUS, windows: Path = WINDOWS, scenarios: Path = SCENARIO_DIR) -> list[str]:
+    """The datasets as the files they are, as when their folders are opened: each folder with what it is,
+    its files with their size, rows and what they hold, and a few lines of them."""
+    def where(path: Path) -> str:
+        try:
+            return str(path.relative_to(root))
+        except ValueError:
+            return str(path)
+
+    def folder(name: str, note: str) -> list[str]:
+        head = f"   {name}/".ljust(42)
+        return [paint(fit(head, width), "label", colour) + paint(fit(note, max(width - len(head), 1)), "plain", colour)]
+
+    def tree(entries: list[tuple[Path, str]], more: list[str] = ()) -> list[str]:
+        out = []
+        for i, (path, note) in enumerate(entries):
+            branch = "└──" if i == len(entries) - 1 and not more else "├──"
+            out.append(fit(f"   {branch} {path.name:<28} {size_of(path):>9}  {rows_in(path):>9}   {note}".rstrip(),
+                           width))
+        if more:
+            out.append(fit(f"   └── {len(more)} more: " + ", ".join(more), width))
+        return out
+
+    home = str(Path.home())
+    place = "~" + str(root)[len(home):] if str(root).startswith(home + os.sep) else str(root)
+    lines = title(f"THE DATASETS AS FILES, in {place}",
+                  "this repository: nothing is downloaded, and every number on these screens comes from these files",
+                  colour, width)
+    if scenarios.is_dir():
+        names = sorted(p.name for p in scenarios.iterdir() if p.is_file())
+        scripts = {entry[2] for entry in SCENARIOS.values()}
+        lines += folder(where(scenarios), f"D4: the {sum(n in scripts for n in names)} scenarios, one script each, "
+                                          f"and the helpers they share ({len(names)} files)")
+        lines += [paint(line, "dim", colour) for line in textwrap.wrap(
+            "  ".join(names), max(width - 7, 40), initial_indent="   └── ", subsequent_indent="       ",
+            break_on_hyphens=False)]
+    if results.is_file():
+        noted = [(results.parent / name, note) for name, note in RESULT_NOTES.items()
+                 if (results.parent / name).is_file()]
+        more = sorted(p.name for p in results.parent.iterdir() if p.is_file() and p.name not in RESULT_NOTES)
+        runs = summary(results, corpus, windows).get("runs", 0)
+        lines += folder(where(results.parent), f"D4: the results of its {runs} runs, copied from the demo VM's "
+                                               f"run outputs") + tree(noted, more)
+    if corpus.is_file():
+        first = read_jsonl(corpus, limit=1)
+        entries = [(corpus, f"one row per image: its {len((first[0].get('features') or {}) if first else {})} "
+                            f"features and the capabilities it used")]
+        if (corpus.parent / "labels.jsonl").is_file():
+            entries.append((corpus.parent / "labels.jsonl", "the capabilities each image used under Tetragon"))
+        lines += folder(where(corpus.parent), "D1: ML-A's capability corpus") + tree(entries)
+    for image in (sorted(p for p in windows.glob("*") if p.is_dir()) if windows.is_dir() else []):
+        entries = [(image / name, note) for name, note in WINDOW_NOTES.items() if (image / name).is_file()]
+        if entries:
+            lines += folder(f"{where(image.parent)}/{image.name[:12]}…", "D2: ML-B's benign windows of the demo image")
+            lines += tree(entries)
+    lines += folder(str(run), "the live demo's own data, written while it runs")
+    lines.append(fit("   └── rec.jsonl (the sensor's events) · alerts.jsonl · log/violations.jsonl (the hash-chained "
+                     "log) · envelopes/ · logs/", width))
+    if results.is_file():
+        lines += ["", paint(fit(f"   {results.name}, as stored (its header and one row):", width), "label", colour)]
+        lines += [paint(fit(f"     {first_line(results, match)}", width), "dim", colour) for match in ("", "attack-1,")]
+    row = next((r for r in read_jsonl(corpus) if "demo-app" in str(r.get("image"))), None) if corpus.is_file() else None
+    if row:
+        feats = dict(list((row.get("features") or {}).items())[:6])
+        shown = json.dumps({"image": row.get("image"), "labels": row.get("labels"), "features": feats})
+        lines += [paint(fit(f"   {corpus.name}, the demo app's row (some of its fields):", width), "label", colour),
+                  paint(fit(f"     {shown[:-2]}, …}}, …}}", width), "dim", colour)]
+    return lines
 
 
 # --- page 1: the evaluation scenarios (D4) ----------------------------------------------------------------
@@ -398,15 +507,16 @@ def summary(results: Path = RESULTS, corpus: Path = CORPUS, folder: Path = WINDO
 
 
 def pages(width: int, colour: bool, run: Path) -> dict[str, list[str]]:
-    return {"scenarios": scenarios_page(width, colour), "images": images_page(width, colour),
+    return {"files": files_page(width, colour, run), "scenarios": scenarios_page(width, colour),
+            "images": images_page(width, colour),
             "windows": windows_page(width, colour), "demo": demo_page(width, colour, run)}
 
 
-def header(colour: bool, width: int, rule: int = 120) -> list[str]:
+def header(colour: bool, width: int) -> list[str]:
     note = "   every number below comes from a file in this repository"
     return [paint(" PROVBIND · the data we used", "head", colour)
             + paint(note if width >= 28 + len(note) else "", "dim", colour),
-            paint("─" * min(width, rule), "dim", colour), ""]
+            paint("─" * width, "dim", colour), ""]
 
 
 def main(argv=None) -> int:
@@ -424,7 +534,7 @@ def main(argv=None) -> int:
     colour = sys.stdout.isatty() and not args.no_color
     width = args.width or shutil.get_terminal_size((110, 40)).columns
     if args.video:
-        for line in header(colour, width, rule=width) + video_page(width, colour, Path(args.run)):
+        for line in header(colour, width) + video_page(width, colour, Path(args.run)):
             print(line)
         return 0
     chosen = args.page or list(PAGES)

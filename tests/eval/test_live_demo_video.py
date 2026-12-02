@@ -49,9 +49,11 @@ def video(tmp_path, *args, demo=STAND_IN, **env):
     stand_in = tmp_path / "stand_in.py"
     stand_in.write_text(demo)
     full = {k: v for k, v in os.environ.items()
-            if k not in SETTINGS and k not in ("COLUMNS", "LINES", "LOG_HOLD_S", "AUTO", "DATA_S", "HOLD_S")}
+            if k not in SETTINGS and k not in ("COLUMNS", "LINES", "LOG_HOLD_S", "AUTO", "DATA_S", "HOLD_S",
+                                               "FOLDER_S")}
     full.update({"PROVBIND_RUN": str(tmp_path / "run-demo"), "DEMO_CONF": str(conf), "COLUMNS": "200",
-                 "LINES": "50", "DATA_S": "0", "HOLD_S": "0", "VIDEO_DEMO_CMD": f"{sys.executable} {stand_in}",
+                 "LINES": "50", "FOLDER_S": "0", "DATA_S": "0", "HOLD_S": "0",
+                 "VIDEO_DEMO_CMD": f"{sys.executable} {stand_in}",
                  **env})
     return subprocess.run([str(SCRIPT), *args], cwd=ROOT, env=full, capture_output=True, text=True, timeout=120,
                           stdin=subprocess.DEVNULL, start_new_session=True)
@@ -67,17 +69,19 @@ def old_run(tmp_path):
     os.utime(run / "logs" / "demo-steps.jsonl", (1_700_000_000, 1_700_000_000))
 
 
-def test_the_video_shows_the_data_then_follows_the_demo_on_the_board(tmp_path):
+def test_the_video_shows_the_folders_and_the_data_then_follows_the_demo_on_the_board(tmp_path):
     old_run(tmp_path)
-    r = video(tmp_path, "run")
+    r = video(tmp_path, "run", FOLDER_S="1")
     assert r.returncode == 0, r.stderr
     out = r.stdout
-    assert out.index("PROVBIND · the data we used") < out.index("PROVBIND · live demo")
+    assert out.index("THE DATASETS AS FILES") < out.index("1  THE EVALUATION SCENARIOS") \
+        < out.index("PROVBIND · live demo")
+    assert "ml/data/mlb/4ce219578835…/" in out and "detection_by_scenario.csv, as stored" in out
     assert "1  THE EVALUATION SCENARIOS" in out and "│ 2  ML-A'S CAPABILITY CORPUS" in out
     assert "THE LAST RUN'S STEP" not in out                                     # the board waits for the new run
     assert "All 2 steps done" in out and "THE DATA WE USED" in out and "ACTIVITY" in out
     assert "control watching pods in namespace demo" in out
-    assert "s from the data screen to the last frame" in out.splitlines()[-1]
+    assert "s from the first screen to the last frame" in out.splitlines()[-1]
     assert all(len(line) <= 200 for line in out.splitlines())
     log = (tmp_path / "run-demo.video.log").read_text()
     assert "PAUSE=2 LOG_HOLD_S=4 FRESH=1 AUTO=0" in log and "done in 2 s" in log
@@ -88,6 +92,7 @@ def test_the_video_shows_the_data_then_follows_the_demo_on_the_board(tmp_path):
 def test_settings_given_win_except_the_fresh_folder_and_the_pauses(tmp_path):
     r = video(tmp_path, "run", PAUSE="3", LOG_HOLD_S="5", FRESH="0", AUTO="1")
     assert r.returncode == 0, r.stderr
+    assert "THE DATASETS AS FILES" not in r.stdout                              # FOLDER_S=0 leaves it out
     assert "PAUSE=3 LOG_HOLD_S=5 FRESH=1 AUTO=0" in (tmp_path / "run-demo.video.log").read_text()
 
 
@@ -101,6 +106,8 @@ def test_a_small_terminal_stops_it_before_anything_runs(tmp_path):
 def test_a_setting_it_cannot_use_stops_it_before_anything_runs(tmp_path):
     r = video(tmp_path, "run", DATA_S="soon")
     assert r.returncode == 2 and "DATA_S=soon: use a whole number" in r.stderr
+    r = video(tmp_path, "run", FOLDER_S="-1")
+    assert r.returncode == 2 and "FOLDER_S=-1: use a whole number" in r.stderr
     r = video(tmp_path, "run", PAUSE="fast")                                    # checked by scripts/live-demo.sh
     assert r.returncode == 2 and "PAUSE=fast: use a number of seconds, or enter" in r.stderr
     assert not (tmp_path / "run-demo.video.log").exists()

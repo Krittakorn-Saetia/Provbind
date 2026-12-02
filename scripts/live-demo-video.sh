@@ -2,14 +2,15 @@
 # The live demo as a video of a minute or less, in one full-screen terminal on the demo VM
 # (docs/LIVE-DEMO.md, "A one-minute video"):
 #
-#   scripts/live-demo-video.sh         the video: the data we used while PROVBIND restarts (DATA_S s), then
-#                                      the board, live, until the last step is done; the last frame stays
-#                                      until you press a key (make live-demo-video)
+#   scripts/live-demo-video.sh         the video: the dataset folders (FOLDER_S s), the data we used while
+#                                      PROVBIND restarts (DATA_S s), then the board, live, until the last step
+#                                      is done; the last frame stays until you press a key (make live-demo-video)
 #   scripts/live-demo-video.sh check   is the terminal big enough, and is everything ready? (reads only)
 #
 # Start the screen recorder when the script asks, record, then stop it on the last frame. The demo runs
 # with FRESH=1, PAUSE=2 and the changed log held 4 s on the board; every other setting comes from
 # testbed/live-demo.conf, and any of them can be given: make live-demo-video PAUSE=3 ATTACK=overwrite.
+# FOLDER_S (default 5; 0 leaves it out) is how long the dataset folders show, before the demo starts;
 # DATA_S (default 8) is how long the data screen stays at least. The presenter terminal's output goes
 # to <run folder>.video.log (./run-demo.video.log). The terminal must be at least 180 x 45, so that the
 # board has two columns with the data and the services' activity.
@@ -17,6 +18,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 : "${PROVBIND_RUN:=./run-demo}"
+: "${FOLDER_S:=5}"                     # the dataset folders, as files, before the demo starts (0: none)
 : "${DATA_S:=8}"                       # the data screen stays at least this long (it covers the restart)
 : "${HOLD_S:=2}"                       # the board keeps following this long after the demo ends
 : "${MIN_COLS:=180}"                   # the board's two columns, with the data and the activity
@@ -34,7 +36,7 @@ maybe() { printf '      %s-%s %s\n' "$Y" "$N" "$*"; }
 
 validate_video() {         # the video's own settings; the demo's are checked by scripts/live-demo.sh
   local k bad=()
-  for k in DATA_S HOLD_S MIN_COLS MIN_ROWS; do
+  for k in FOLDER_S DATA_S HOLD_S MIN_COLS MIN_ROWS; do
     case "${!k}" in ''|*[!0-9]*) bad+=("$k=${!k}: use a whole number") ;; esac
   done
   if [ "${#bad[@]}" -gt 0 ]; then printf 'live-demo-video: %s\n' "${bad[@]}" >&2; exit 2; fi
@@ -140,8 +142,13 @@ run_video() {
     read -r -p "Start the screen recorder, then press Enter. (Ctrl+C stops.) " _ || true
   fi
   if [ -t 1 ]; then printf '\033[?25l\033[2J\033[H'; fi      # hide the cursor, clear the screen
-  python3 -m eval.demo_data --video --run "$PROVBIND_RUN" || true   # before the run folder is replaced
   SECONDS=0
+  if [ "$FOLDER_S" -gt 0 ]; then                             # the dataset folders, before the demo starts
+    python3 -m eval.demo_data --page files --run "$PROVBIND_RUN" || true
+    sleep "$FOLDER_S"
+    if [ -t 1 ]; then printf '\033[2J\033[H'; fi
+  fi
+  python3 -m eval.demo_data --video --run "$PROVBIND_RUN" || true   # before the run folder is replaced
   epoch=$(date +%s)
   start_demo
   wait_for_run "$epoch"
@@ -160,7 +167,7 @@ run_video() {
     tail -n 15 "$VIDEO_LOG" >&2 || true
     return "$status"
   fi
-  echo "video: ${took} s from the data screen to the last frame · the demo's output: $VIDEO_LOG"
+  echo "video: ${took} s from the first screen to the last frame · the demo's output: $VIDEO_LOG"
   if [ "$took" -gt 58 ]; then
     echo "  over a minute with the recorder's start and stop: try PAUSE=1, or one act less, e.g." \
          "make live-demo-video ACTS=\"envelope trust attack log\""
