@@ -132,9 +132,9 @@ steps, the log and the services' activity. The full guide is in `docs/LIVE-DEMO.
    and do not touch anything. On the last frame (`✓ All 5 steps done in N s`), stop the recorder, then
    press any key: it prints how long the video took.
 5. **You should see**, in order: the dataset folders (5 s), the data we used (8 s), then the board: the
-   steps tick off one by one, the alert appears, the log turns red for 4 s in the log act and then
-   verifies again.
-6. Over a minute: `make live-demo-video PAUSE=1`. Well under: `make live-demo-video PAUSE=3`.
+   steps tick off one by one, 5 s apart, the alert appears, the log turns red for 6 s in the log act, and
+   then it verifies again.
+6. Over a minute: `make live-demo-video PAUSE=3`.
 
 ### Save the signed evidence (optional, any time the cluster runs)
 

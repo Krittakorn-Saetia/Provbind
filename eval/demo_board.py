@@ -42,7 +42,7 @@ from pathlib import Path
 
 from alerts.log import ZERO, chain_hash
 from alerts.verify_log import verify_file
-from eval.demo_data import summary
+from eval.demo_data import matching_set, summary, window_sets
 from eval.demo_view import COLOURS as CARD_COLOURS, RESET, Layers, card, clause_parts, title_of
 
 # the live log's sources (eval/demo_log.py), coloured the same on the board's ACTIVITY part
@@ -637,8 +637,9 @@ def clock(value) -> str:
 
 
 # --- the data we used and the services' activity (two columns only) -------------------------------------
-def data_part(width: int) -> list[list]:
-    """THE DATA WE USED in three lines, from the files eval/demo_data.py reads; empty without them."""
+def data_part(s: State, width: int) -> list[list]:
+    """THE DATA WE USED in three lines, from the files eval/demo_data.py reads; empty without them. ML-B's
+    windows are those of the image on the board, under the run's policy set, when the folder is there."""
     d = summary()
     rows = [section("THE DATA WE USED", "from files in the repository · make live-demo-data shows them in full")]
 
@@ -655,8 +656,15 @@ def data_part(width: int) -> list[list]:
             seg(" attack and trust runs · "),
             seg(f"flagged {d['flagged']} of {d['benign_runs']}", "ok" if not d["flagged"] else "bad"),
             seg(f" benign · F1 {d['f1']:.2f}"))
-    ml = ([f"ML-A: {d['images']} images, {d['image_features']} features (D1)"] if d.get("images") else []) + \
-         ([f"ML-B: {d['windows']} windows, {d['window_features']} features (D2)"] if d.get("windows") else [])
+    sets = window_sets()
+    mine = matching_set(sets, (s.app or {}).get("image_digest"), str(s.settings.get("POLICY_SET") or "opt"))
+    if mine:
+        mlb = [f"ML-B: {mine['total']} windows of this image, {mine['features']} features (D2)"]
+    elif len(sets) > 1:
+        mlb = [f"ML-B: {sum(w['total'] for w in sets)} windows in {len(sets)} folders (D2)"]
+    else:
+        mlb = [f"ML-B: {w['total']} windows, {w['features']} features (D2)" for w in sets]
+    ml = ([f"ML-A: {d['images']} images, {d['image_features']} features (D1)"] if d.get("images") else []) + mlb
     if ml:
         row("ML data", seg(" · ".join(ml)))
     return rows if len(rows) > 1 else []
@@ -712,7 +720,7 @@ def render(s: State, width: int = 100, height: int = 40, colour: bool = False) -
     if width >= WIDE:
         left_w = (width - 3) * 52 // 100
         right_w = width - 3 - left_w
-        data = data_part(left_w)
+        data = data_part(s, left_w)
         have = (data + [blank] if data else []) + what_we_have(s, left_w)
         left = have + [blank] + steps_part(s, left_w, True)
         if len(top) + len(left) > height:                        # a short terminal: one line per step

@@ -84,7 +84,7 @@ def test_the_video_shows_the_folders_and_the_data_then_follows_the_demo_on_the_b
     assert "s from the first screen to the last frame" in out.splitlines()[-1]
     assert all(len(line) <= 200 for line in out.splitlines())
     log = (tmp_path / "run-demo.video.log").read_text()
-    assert "PAUSE=2 LOG_HOLD_S=4 FRESH=1 AUTO=0" in log and "done in 2 s" in log
+    assert "PAUSE=5 LOG_HOLD_S=6 FRESH=1 AUTO=0" in log and "done in 2 s" in log
     if shutil.which("script"):
         assert "stdin is a terminal" in log                                     # Falco's shell rule needs one
 

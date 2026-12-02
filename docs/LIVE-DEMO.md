@@ -145,8 +145,8 @@ You record the VM's screen while it runs.
 | Time | On the screen | Behind it |
 |---|---|---|
 | 0–5 s | **The dataset folders**, as when they are opened: the scenario scripts, the results of the 95 runs, ML-A's corpus and ML-B's windows, each file with its size and rows, and lines as stored | nothing yet |
-| 5–13 s | **The data we used**, on one screen: the 19 scenarios with PROVBIND's result for each; beside them, ML-A's 22 images, ML-B's 514 windows and the demo image's SBOM | PROVBIND restarts on a fresh run folder |
-| 13 s to the end | **The board**, live: the data in three lines, what we have, the steps as they run, the newest alert, the hash-chained log, and the services' activity with Falco's alerts | the five acts, 2 s apart; in the log act the changed log stays on the board for 4 s |
+| 5–13 s | **The data we used**, on one screen: the 19 scenarios with PROVBIND's result for each; beside them, ML-A's 22 images, ML-B's windows (one row per folder, the live demo's first) and the demo image's SBOM | PROVBIND restarts on a fresh run folder |
+| 13 s to the end | **The board**, live: the data in three lines, what we have, the steps as they run, the newest alert, the hash-chained log, and the services' activity with Falco's alerts | the five acts, 5 s apart, time to say each one; in the log act the changed log stays on the board for 6 s |
 | the end | the last frame, `✓ All 5 steps done in N s`, until you press a key | the demo has ended; PROVBIND's services keep running |
 
 What it looks like: the folders, `docs/figures/live-demo/video-files-preview.png`, and the data,
@@ -184,13 +184,13 @@ To cut the recording and turn it into an MP4 where `ffmpeg` is installed:
 `ffmpeg -ss 1.5 -i recording.webm -t 55 -c:v libx264 -crf 18 -pix_fmt yuv420p provbind-demo.mp4` starts
 1.5 s in and keeps 55 s.
 
-**Settings.** The video runs the demo with `FRESH=1`, `PAUSE=2` and `LOG_HOLD_S=4`; every other setting
+**Settings.** The video runs the demo with `FRESH=1`, `PAUSE=5` and `LOG_HOLD_S=6`; every other setting
 comes from `testbed/live-demo.conf`, and any can be given: `make live-demo-video ATTACK=overwrite`.
 
 | Setting | Default | What it changes |
 |---|---|---|
-| `PAUSE` | `2` | seconds between acts. If the video ends well under a minute, `PAUSE=3` gives the audience more time to read; over a minute, `PAUSE=1` |
-| `LOG_HOLD_S` | `4` | seconds the changed log stays on the board in the log act |
+| `PAUSE` | `5` | seconds between acts: time to say each step. On the demo VM (2 December) the five acts took 19 s, so the video was about 50 s; over a minute, `PAUSE=3` |
+| `LOG_HOLD_S` | `6` | seconds the changed log stays on the board in the log act |
 | `FOLDER_S` | `5` | seconds the dataset folders show, before the demo starts; `0` leaves them out |
 | `DATA_S` | `8` | seconds the data screen stays at least; it stays until the new run folder lists its steps |
 | `HOLD_S` | `2` | seconds the board keeps following after the last step |
@@ -282,7 +282,7 @@ These are given on the command line only:
 | `PROVBIND_OFFLINE=1` | checks signatures without the public Rekor log (Section 1) |
 | `DEMO_CONF=FILE` | reads another settings file, so you can keep variants: `cp testbed/live-demo.conf testbed/talk.conf`, edit it, then `make live-demo DEMO_CONF=testbed/talk.conf` |
 | `DEMO_RUN=DIR` | another run folder (default `./run-demo`); give the same one to `make live-demo-board` or `make live-demo-view` |
-| `LOG_HOLD_S=N` | seconds the changed log stays on the board in the log act (default 6; the video uses 4) |
+| `LOG_HOLD_S=N` | seconds the changed log stays on the board in the log act (default 6) |
 
 A setting with a value the demo cannot use stops the run before anything starts, with a message naming
 the setting and its allowed values.

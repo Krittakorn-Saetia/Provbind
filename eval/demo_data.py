@@ -125,6 +125,55 @@ def kind_of(row: dict) -> str:
     return SCENARIOS.get(row.get("scenario"), ("attack" if row.get("truth") == "malicious" else "benign",))[0]
 
 
+HEX64 = re.compile(r"[0-9a-f]{64}")
+POLICY_SUFFIXES = {"-opt": "rate-limited", "": "original"}     # scripts/record-d2.sh: <hex> or <hex>-opt
+
+
+@lru_cache(maxsize=None)
+def window_sets(folder: Path = WINDOWS) -> tuple:
+    """ML-B's window folders, as scripts/record-d2.sh names them: the image's 64 hex digits, then -opt when
+    recorded under the rate-limited policies. Each: path, hex, suffix, label, policies, the three counts,
+    total and features. Read once: they do not change during a demo."""
+    out = []
+    for path in (sorted(p for p in folder.glob("*") if p.is_dir()) if folder.is_dir() else []):
+        names = ("train", "validation", "heldout")
+        if not any((path / f"{name}.jsonl").is_file() for name in names):
+            continue
+        counts = {name: count_lines(path / f"{name}.jsonl") for name in names}
+        hexpart = path.name[:64] if HEX64.fullmatch(path.name[:64]) else ""
+        suffix = path.name[64:] if hexpart else ""
+        sample = read_jsonl(path / "train.jsonl", limit=1)
+        out.append({"path": path, "hex": hexpart, "suffix": suffix,
+                    "label": f"{hexpart[:12]}…{suffix}" if hexpart else path.name,
+                    "policies": POLICY_SUFFIXES.get(suffix) if hexpart else None,
+                    **counts, "total": sum(counts.values()),
+                    "features": len((sample[0].get("features") or {}) if sample else {})})
+    return tuple(out)
+
+
+def matching_set(sets, digest, policy_set: str = "opt") -> dict | None:
+    """The window folder of the image with this digest under this policy set, else any of that image's."""
+    hexd = str(digest or "").split(":", 1)[-1]
+    mine = [w for w in sets if hexd and w["hex"] == hexd]
+    want = "-opt" if policy_set == "opt" else ""
+    return next((w for w in mine if w["suffix"] == want), mine[0] if mine else None)
+
+
+def set_note(w: dict, demo: str) -> str:
+    """Whose windows they are, and under which policies: 'the demo image, rate-limited policies'."""
+    if demo and w["hex"]:
+        whose = "the demo image" if w["hex"] == demo else "another build of the demo app"
+    else:
+        whose = "the demo app"
+    return whose + (f", {w['policies']} policies" if w.get("policies") else "")
+
+
+def ordered_sets(sets, demo: str, policy_set: str) -> tuple[list, dict | None]:
+    """The live demo's folder first, then the demo image's others, then the rest; and the live demo's."""
+    first = matching_set(sets, demo, policy_set)
+    return sorted(sets, key=lambda w: (w is not first, w["hex"] != demo, w["label"])), first
+
+
 def count_lines(path: Path) -> int:
     try:
         with open(path, "rb") as f:
@@ -180,7 +229,7 @@ def files_page(width: int, colour: bool, run: Path, root: Path = ROOT, results: 
             return str(path)
 
     def folder(name: str, note: str) -> list[str]:
-        head = f"   {name}/".ljust(42)
+        head = f"   {name}/".ljust(max(42, len(name) + 6))
         return [paint(fit(head, width), "label", colour) + paint(fit(note, max(width - len(head), 1)), "plain", colour)]
 
     def tree(entries: list[tuple[Path, str]], more: list[str] = ()) -> list[str]:
@@ -220,11 +269,11 @@ def files_page(width: int, colour: bool, run: Path, root: Path = ROOT, results: 
         if (corpus.parent / "labels.jsonl").is_file():
             entries.append((corpus.parent / "labels.jsonl", "the capabilities each image used under Tetragon"))
         lines += folder(where(corpus.parent), "D1: ML-A's capability corpus") + tree(entries)
-    for image in (sorted(p for p in windows.glob("*") if p.is_dir()) if windows.is_dir() else []):
-        entries = [(image / name, note) for name, note in WINDOW_NOTES.items() if (image / name).is_file()]
-        if entries:
-            lines += folder(f"{where(image.parent)}/{image.name[:12]}…", "D2: ML-B's benign windows of the demo image")
-            lines += tree(entries)
+    demo = demo_hex(run)
+    for w in ordered_sets(window_sets(windows), demo, run_policy(run))[0]:
+        entries = [(w["path"] / name, note) for name, note in WINDOW_NOTES.items() if (w["path"] / name).is_file()]
+        lines += folder(f"{where(w['path'].parent)}/{w['label']}", f"D2: ML-B's benign windows of {set_note(w, demo)}")
+        lines += tree(entries)
     lines += folder(str(run), "the live demo's own data, written while it runs")
     lines.append(fit("   └── rec.jsonl (the sensor's events) · alerts.jsonl · log/violations.jsonl (the hash-chained "
                      "log) · envelopes/ · logs/", width))
@@ -319,20 +368,21 @@ def images_page(width: int, colour: bool, corpus: Path = CORPUS) -> list[str]:
 
 
 # --- page 3: ML-B's benign windows (D2) --------------------------------------------------------------------
-def windows_page(width: int, colour: bool, folder: Path = WINDOWS) -> list[str]:
-    images = sorted(p for p in folder.glob("*") if p.is_dir()) if folder.is_dir() else []
-    if not images:
+def windows_page(width: int, colour: bool, folder: Path = WINDOWS, run: Path | None = None) -> list[str]:
+    sets = window_sets(folder)
+    if not sets:
         return [paint(f"no windows in {folder}", "bad", colour)]
-    lines = title("3  ML-B'S BENIGN WINDOWS (dataset D2): the demo image under ordinary load",
-                  "ml/data/mlb/<image digest>/train.jsonl, validation.jsonl, heldout.jsonl", colour, width)
-    for image in images:
-        counts = {name: count_lines(image / f"{name}.jsonl") for name in ("train", "validation", "heldout")}
-        lines += para(f"image sha256:{image.name[:12]}…: {counts['train']} windows to train, "
-                      f"{counts['validation']} to set the threshold, {counts['heldout']} held out "
-                      f"(a second run, an hour later)", width, colour)
-    lines += para("a window: one process's conforming events over up to 30 s; the Isolation Forest scores "
-                  "its 20 features", width, colour)
-    sample = read_jsonl(images[0] / "train.jsonl", limit=1)
+    lines = title("3  ML-B'S BENIGN WINDOWS (dataset D2): the demo app under ordinary load",
+                  "ml/data/mlb/<image digest>[-opt]/train.jsonl, validation.jsonl, heldout.jsonl", colour, width)
+    demo = demo_hex(run)
+    ordered, first = ordered_sets(sets, demo, run_policy(run))
+    for w in ordered:
+        lines += para(f"{w['label']} ({set_note(w, demo)}): {w['train']} windows to train, {w['validation']} to set "
+                      f"the threshold, {w['heldout']} held out (a second run, an hour later)"
+                      + ("  ← the live demo's" if w is first else ""), width, colour)
+    lines += para(f"a window: one process's conforming events over up to 30 s; the Isolation Forest scores "
+                  f"its {(first or ordered[0])['features']} features", width, colour)
+    sample = read_jsonl((first or ordered[0])["path"] / "train.jsonl", limit=1)
     if sample:
         w = sample[0]
         feats = w.get("features") or {}
@@ -344,6 +394,26 @@ def windows_page(width: int, colour: bool, folder: Path = WINDOWS) -> list[str]:
 
 
 # --- page 4: the demo image's signed evidence -------------------------------------------------------------
+def demo_hex(run: Path | None) -> str:
+    """The 64 hex digits of the demo image in the run folder (the name of its envelope), or ''."""
+    if run is None or not (run / "envelopes").is_dir():
+        return ""
+    for path in sorted((run / "envelopes").glob("*.json")):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and doc.get("packages") and HEX64.fullmatch(path.stem):
+            return path.stem
+    return ""
+
+
+def run_policy(run: Path | None) -> str:
+    """The sensor policy set of the run folder's last plan (scripts/live-demo.sh), else the default, opt."""
+    plans = [e for e in read_jsonl(run / "logs" / "demo-steps.jsonl") if e.get("event") == "plan"] if run else []
+    return str(((plans[-1] if plans else {}).get("settings") or {}).get("POLICY_SET") or "opt")
+
+
 def demo_envelope(run: Path) -> dict | None:
     """The first envelope with packages in the run folder: the demo image's."""
     envs = sorted((run / "envelopes").glob("*.json")) if (run / "envelopes").is_dir() else []
@@ -428,17 +498,22 @@ def side_panel(width: int, colour: bool, run: Path, corpus: Path = CORPUS, folde
         none = [str(r.get("image")) for r in rows if not r.get("labels")]
         if none:
             lines += para(f"none ({len(none)} images): {', '.join(none)}", width, colour, "dim")
-    images = sorted(p for p in folder.glob("*") if p.is_dir()) if folder.is_dir() else []
-    if images:
-        counts = {name: sum(count_lines(i / f"{name}.jsonl") for i in images)
-                  for name in ("train", "validation", "heldout")}
-        sample = read_jsonl(images[0] / "train.jsonl", limit=1)
-        nfeat = len((sample[0].get("features") or {}) if sample else {})
-        lines += [""] + heading(f"3  ML-B'S BENIGN WINDOWS (dataset D2): {sum(counts.values())} windows of the demo "
-                                f"image under ordinary load", "ml/data/mlb/<image digest>/", colour, width)
-        lines += para(f"{counts['train']} to train · {counts['validation']} to set the threshold · "
-                      f"{counts['heldout']} held out (a second run, an hour later) · {nfeat} features per window, "
-                      f"scored by an Isolation Forest", width, colour)
+    sets = window_sets(folder)
+    if sets:
+        demo = demo_hex(run)
+        ordered, first = ordered_sets(sets, demo, run_policy(run))
+        lines += [""] + heading("3  ML-B'S BENIGN WINDOWS (dataset D2): the demo app under ordinary load",
+                                "ml/data/mlb/<image digest>[-opt]/", colour, width)
+        name_w = max(len(w["label"]) for w in ordered) + 3
+        counts = [f"{w['train']} · {w['validation']} · {w['heldout']}" for w in ordered]
+        count_w = max(len(c) for c in counts + ["windows"]) + 3
+        lines.append(paint(fit(f"   {'folder':<{name_w}}{'windows':<{count_w}}whose", width), "label", colour))
+        for w, c in zip(ordered, counts):
+            row = fit(f"   {w['label']:<{name_w}}{c:<{count_w}}{set_note(w, demo)}", width)
+            mark = "  ← the live demo's" if w is first and len(row) + 19 <= width else ""
+            lines.append(paint(row, "plain" if w is first or not first else "dim", colour) + paint(mark, "high", colour))
+        lines += para(f"windows: to train · to set the threshold · held out (a second run, an hour later); "
+                      f"{(first or ordered[0])['features']} features each, scored by an Isolation Forest", width, colour)
     lines += [""] + heading("4  THE DEMO IMAGE: what the live demo compiles its envelope from",
                             f"{run}/envelopes/ (the last run)", colour, width)
     env = demo_envelope(run)
@@ -497,19 +572,16 @@ def summary(results: Path = RESULTS, corpus: Path = CORPUS, folder: Path = WINDO
     images = read_jsonl(corpus)
     if images:
         out.update(images=len(images), image_features=len(images[0].get("features") or {}))
-    folders = sorted(p for p in folder.glob("*") if p.is_dir()) if folder.is_dir() else []
-    if folders:
-        out["windows"] = sum(count_lines(f / f"{name}.jsonl") for f in folders
-                             for name in ("train", "validation", "heldout"))
-        sample = read_jsonl(folders[0] / "train.jsonl", limit=1)
-        out["window_features"] = len((sample[0].get("features") or {}) if sample else {})
+    sets = window_sets(folder)
+    if sets:
+        out.update(windows=sum(w["total"] for w in sets), window_sets=len(sets), window_features=sets[0]["features"])
     return out
 
 
 def pages(width: int, colour: bool, run: Path) -> dict[str, list[str]]:
     return {"files": files_page(width, colour, run), "scenarios": scenarios_page(width, colour),
             "images": images_page(width, colour),
-            "windows": windows_page(width, colour), "demo": demo_page(width, colour, run)}
+            "windows": windows_page(width, colour, run=run), "demo": demo_page(width, colour, run)}
 
 
 def header(colour: bool, width: int) -> list[str]:

@@ -8,7 +8,7 @@
 #   scripts/live-demo-video.sh check   is the terminal big enough, and is everything ready? (reads only)
 #
 # Start the screen recorder when the script asks, record, then stop it on the last frame. The demo runs
-# with FRESH=1, PAUSE=2 and the changed log held 4 s on the board; every other setting comes from
+# with FRESH=1, PAUSE=5 and the changed log held 6 s on the board; every other setting comes from
 # testbed/live-demo.conf, and any of them can be given: make live-demo-video PAUSE=3 ATTACK=overwrite.
 # FOLDER_S (default 5; 0 leaves it out) is how long the dataset folders show, before the demo starts;
 # DATA_S (default 8) is how long the data screen stays at least. The presenter terminal's output goes
@@ -25,7 +25,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 : "${MIN_ROWS:=45}"
 : "${VIDEO_DEMO_CMD:=scripts/live-demo.sh run}"     # the demo (the tests put a stand-in here)
 export PROVBIND_RUN
-export PAUSE="${PAUSE:-2}" LOG_HOLD_S="${LOG_HOLD_S:-4}" FRESH=1 AUTO=0
+export PAUSE="${PAUSE:-5}" LOG_HOLD_S="${LOG_HOLD_S:-6}" FRESH=1 AUTO=0     # 5 s: time to say each step
 VIDEO_LOG=$PROVBIND_RUN.video.log
 
 if [ -t 1 ]; then B=$'\033[1m'; D=$'\033[2m'; G=$'\033[32m'; R=$'\033[31m'; Y=$'\033[33m'; N=$'\033[0m'
@@ -169,7 +169,7 @@ run_video() {
   fi
   echo "video: ${took} s from the first screen to the last frame · the demo's output: $VIDEO_LOG"
   if [ "$took" -gt 58 ]; then
-    echo "  over a minute with the recorder's start and stop: try PAUSE=1, or one act less, e.g." \
+    echo "  over a minute with the recorder's start and stop: try PAUSE=3, or one act less, e.g." \
          "make live-demo-video ACTS=\"envelope trust attack log\""
   fi
 }
