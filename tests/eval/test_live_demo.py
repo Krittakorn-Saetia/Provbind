@@ -487,3 +487,83 @@ def test_an_app_the_sensor_cannot_see_is_restarted_once_then_reported(tmp_path):
     assert "the sensor still does not see writes in the app" in r.stdout
     assert (fake / "calls").read_text().count("rollout restart") == 1
     assert (tmp_path / "run-demo.probe").exists()                          # no restart loop on later runs
+
+
+# --- the steps, for the audience board (eval/demo_board.py) -------------------------------------------
+def steps_file(tmp_path):
+    path = tmp_path / "run-demo" / "logs" / "demo-steps.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def test_the_step_command_appends_events_and_counts_only_complete_alert_lines(tmp_path):
+    run = tmp_path / "run-demo"
+    run.mkdir()
+    (run / "alerts.jsonl").write_text('{"a": 1}\n{"a": 2}\n{"half')            # the alert engine mid-write
+    ld.main(["step", "--run", str(run), "--event", "plan", "--item", "envelope=checks it", "--item",
+             "shell=runs 'a=b' in it", "--setting", "ATTACK=update"])
+    ld.main(["step", "--run", str(run), "--event", "done", "--n", "2", "--act", "shell", "--ok", "0",
+             "--text", "no alert"])
+    plan, done = steps_file(tmp_path)
+    assert plan["event"] == "plan" and plan["alerts_at"] == 2
+    assert plan["acts"] == [{"n": 1, "act": "envelope", "caption": "checks it"},
+                            {"n": 2, "act": "shell", "caption": "runs 'a=b' in it"}]
+    assert plan["settings"] == {"ATTACK": "update"}
+    assert done == {"time": done["time"], "event": "done", "n": 2, "act": "shell", "text": "no alert", "ok": False,
+                    "alerts_at": 2}
+    assert done["time"].endswith("Z")
+
+
+def test_each_act_records_its_start_and_end_for_the_board(tmp_path):
+    body = ('PLAN=(envelope shell); write_plan; '
+            'act_envelope() { :; }; act_shell() { STEP_TEXT="custom result"; return 3; }; '
+            'ACT_N=1; run_act envelope; ACT_N=2; run_act shell || echo "status=$?"')
+    r = source_and_run(tmp_path, f'mkdir -p "$PROVBIND_RUN" && {body}')
+    assert r.returncode == 0, r.stderr
+    assert "status=3" in r.stdout                                          # the act's own status comes back
+    events = steps_file(tmp_path)
+    assert [e["event"] for e in events] == ["plan", "start", "done", "start", "done"]
+    assert [a["caption"] for a in events[0]["acts"]] == [
+        "PROVBIND checks the app's signed evidence and compiles its runtime envelope",
+        "an operator runs 'ls /; cat /etc/hostname' in the container: legitimate, but unusual"]
+    assert events[0]["settings"]["ATTACK"] == "update" and events[0]["settings"]["DEPLOY"] == "demo-app"
+    assert events[1]["text"] == events[0]["acts"][0]["caption"] and events[2]["ok"] is True
+    assert events[4] == {**events[4], "n": 2, "act": "shell", "ok": False, "text": "custom result"}
+
+
+def test_a_dry_run_records_no_steps(tmp_path):
+    r = run_script(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert not (tmp_path / "run-demo").exists()
+    r = source_and_run(tmp_path, 'mkdir -p "$PROVBIND_RUN"; PLAN=(log); write_plan; ACT_N=1; act_log() { :; }; run_act log',
+                       DRY_RUN="1")
+    assert r.returncode == 0, r.stderr
+    assert steps_file(tmp_path) == []
+
+
+def test_the_broken_log_is_held_on_screen_only_while_the_board_is_open(tmp_path):
+    r = source_and_run(tmp_path, 'LOG_HOLD_S=5; SECONDS=0; hold_broken_log; echo "took=$SECONDS"', AUTO="0")
+    assert r.returncode == 0, r.stderr
+    assert "took=0" in r.stdout and "stays on the board" not in r.stdout   # no board: no wait
+    board = subprocess.Popen(["bash", "-c", "exec -a 'python3 -m eval.demo_board --follow' sleep 60"],
+                             start_new_session=True)
+    try:
+        time.sleep(0.2)
+        r = source_and_run(tmp_path, "LOG_HOLD_S=0.2; hold_broken_log", AUTO="0")
+        assert r.returncode == 0, r.stderr
+        assert "the broken log stays on the board for 0.2 s, then the original is back" in r.stdout
+        r = source_and_run(tmp_path, "LOG_HOLD_S=0.2; hold_broken_log", AUTO="1")          # a rehearsal: no wait
+        assert "stays on the board" not in r.stdout
+    finally:
+        board.kill()
+        board.wait()
+
+
+def test_the_captions_on_the_board_are_the_presenters(tmp_path):
+    r = run_script(tmp_path, ACTS="envelope shell trust attack log unsigned", CAPTIONS="long")
+    assert r.returncode == 0, r.stderr
+    for act in ("envelope", "shell", "trust", "attack", "log", "unsigned"):
+        c = source_and_run(tmp_path, f"caption {act}")
+        assert c.returncode == 0 and c.stdout.strip(), act
+        assert c.stdout.strip() in r.stdout, act                           # the same line the presenter sees
+    c = source_and_run(tmp_path, "caption trust; caption envelope", TRUST="key", REDEPLOY="1")
+    assert "the key that signed the image is revoked" in c.stdout and "deployed by its digest" in c.stdout

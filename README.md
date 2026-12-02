@@ -23,7 +23,7 @@ extras) and how to run them on the VM: `docs/NEXT-EXPERIMENTS.md`.
 | `docs/REPORT-DS3-FIXES.md` | What to fix in the report draft DS3 before submitting, with replacement text ready to paste |
 | `docs/REPORT-CONFV-FIXES.md` | What is wrong in the conference version and how to fix it, checked against the code and results; how the fixes meet the reviewer's four requests |
 | `docs/REPORT-CONFV-LINES.md` | The same fixes and the reviewer's insertions as 62 steps with the paper source's line numbers, keeping the paper at 8 pages with a full-column Fig. 2 |
-| `docs/LIVE-DEMO.md` | The live demo for an audience: one command, about a minute, the same every time; settings in `testbed/live-demo.conf`, what to say, and plan B (`make live-demo`) |
+| `docs/LIVE-DEMO.md` | The live demo for an audience: one command, about a minute, the same every time; settings in `testbed/live-demo.conf`, what to say, and plan B (`make live-demo`). The audience board shows what we have, the steps and the log (`make live-demo-board`) |
 | `docs/LIVE-DEMO-BRIEFING.md` | Before presenting: the project, the demo in technical detail, the comparison, what is left out and why, and likely questions with answers |
 | `docs/ROLE2-HANDOFF.md` (v0.2) | Role 2 spec: evidence pipeline, envelope compiler, ML-A |
 | `docs/PROVBIND-Explanation-and-Review.md` | The design behind every phase, and the 31 fail points in the draft |

@@ -12,8 +12,10 @@
 #   scripts/live-demo.sh stop        stop PROVBIND's services
 #   scripts/live-demo.sh diagnose    what the last run saw, for an act that showed no alert (reads only)
 #
-# The audience screen, in a second terminal, starts over by itself at every run:
-#     python3 -m eval.demo_view --run ./run-demo --follow          (make live-demo-view)
+# The audience screens, in a second terminal, start over by themselves at every run:
+#     python3 -m eval.demo_board --run ./run-demo --follow         (make live-demo-board: what we have,
+#                                                                   the steps and the log)
+#     python3 -m eval.demo_view --run ./run-demo --follow          (make live-demo-view: alert cards)
 # Runs on the demo PC (kind, Tetragon, the local registry). AUTO=1 skips every pause; DRY_RUN=1 prints
 # the commands instead of running them (no cluster needed).
 set -euo pipefail
@@ -392,10 +394,12 @@ prepare() {                # FRESH=1, or nothing running: PROVBIND restarts on a
       xq kubectl -n "$NAMESPACE" delete deployment "$DEPLOY" --ignore-not-found --wait=true
     fi
     apply_policies         # before the sensor check, which needs them
-    ensure_app             # before PROVBIND starts, so the check leaves nothing in the run
     if [ "$FRESH" = 1 ] || [ ! -d "$PROVBIND_RUN" ]; then new_run_folder; fi
+    write_plan             # the board lists the steps while the app and PROVBIND get ready
+    ensure_app             # before PROVBIND starts, so the check leaves nothing in the run
     start_services
   else
+    write_plan
     ensure_app
   fi
 }
@@ -409,17 +413,54 @@ wait_envelope() {          # show|quiet: wait for the app's envelope; 1 if the i
   [ "$DRY_RUN" = 1 ] || envelope_ready || { [ "$1" != quiet ] || envelope_state | result; return 1; }
 }
 
+# --- the steps, for the audience board (make live-demo-board, eval/demo_board.py) --------------------
+caption() {                # NAME: the act's one-line caption, on the presenter terminal and the board
+  case "$1" in
+    envelope)
+      if [ "$REDEPLOY" = 1 ]; then echo "the signed app is deployed by its digest: verified, then compiled into its runtime envelope"
+      else echo "PROVBIND checks the app's signed evidence and compiles its runtime envelope"; fi ;;
+    shell) echo "an operator runs '$SHELL_CMD' in the container: legitimate, but unusual" ;;
+    trust)
+      if [ "$TRUST" = key ]; then echo "the key that signed the image is revoked, while the app runs"
+      else echo "advisory $ADVISORY_ID names $ADVISORY_PACKAGE ${ADVISORY_VERSION:-(every version)}, while the app runs"; fi ;;
+    attack) attack_plan; echo "$CAPTION" ;;
+    log) echo "the alert log verifies; one character changes; verification fails at that record" ;;
+    unsigned) echo "an unsigned copy of the app is deployed: it fails verification" ;;
+  esac
+}
+step_event() {             # EVENT ARGS...: one line in $PROVBIND_RUN/logs/demo-steps.jsonl; never stops the demo
+  [ "$DRY_RUN" = 1 ] && return 0
+  py step --event "$@" >/dev/null 2>&1 || true
+}
+PLAN=()                    # the acts this run will show, in order (run_demo, run_one)
+write_plan() {             # PLAN's acts with their captions, and the settings the board shows
+  local n items=()
+  [ "${#PLAN[@]}" -gt 0 ] || return 0
+  for n in "${PLAN[@]}"; do items+=("--item=$n=$(caption "$n")"); done
+  step_event plan "${items[@]}" --setting "ATTACK=$ATTACK" --setting "TRUST=$TRUST" \
+    --setting "POLICY_SET=$POLICY_SET" --setting "NAMESPACE=$NAMESPACE" --setting "DEPLOY=$DEPLOY"
+}
+STEP_TEXT=
+run_act() {                # NAME: one act, its start and end recorded for the board; returns the act's status
+  local status=0
+  STEP_TEXT=
+  step_event start --n "$ACT_N" --act "$1" "--text=$(caption "$1")"
+  "act_$1" || status=$?
+  step_event done --n "$ACT_N" --act "$1" --ok "$([ "$status" = 0 ] && echo 1 || echo 0)" ${STEP_TEXT:+"--text=$STEP_TEXT"}
+  return "$status"
+}
+
 # --- the acts -------------------------------------------------------------------------------------
 act_envelope() {
   if [ "$REDEPLOY" = 1 ]; then
-    intro "the signed app is deployed by its digest: verified, then compiled into its runtime envelope" \
+    intro "$(caption envelope)" \
       "We deploy the demo app by its digest. PROVBIND checks the signature, the SBOM and the build" \
       "provenance, then compiles the envelope: every file, layer, package and program they allow." \
       -- "the admission checks, then the envelope, compiled in a few seconds"
     go
     deploy_app
   else
-    intro "PROVBIND checks the app's signed evidence and compiles its runtime envelope" \
+    intro "$(caption envelope)" \
       "PROVBIND has just started. It checks the running app's signature, SBOM and build provenance," \
       "then compiles the envelope: every file, layer, package and program the evidence allows." \
       -- "the admission checks, then the envelope, compiled in a few seconds, with no training"
@@ -429,7 +470,7 @@ act_envelope() {
 }
 
 act_shell() {
-  intro "an operator runs '$SHELL_CMD' in the container: legitimate, but unusual" \
+  intro "$(caption shell)" \
     "Someone on the team opens a shell in the running container. A learned detector has never seen" \
     "it; a rule-based monitor has a rule for it." \
     -- "alert screen: dim lines only, logged but NOT alerts (the programs are in the signed image)"
@@ -503,11 +544,11 @@ undo_trust() {             # FRESH=0: undo an earlier trust change first, so the
 
 act_trust() {
   if [ "$TRUST" = key ]; then
-    intro "the key that signed the image is revoked, while the app runs" \
+    intro "$(caption trust)" \
       "Nothing in the container changes. The key that signed the image is revoked." \
       -- "alert screen: TRUST withdrawn within about 2 s, while the pod still behaves as signed"
   else
-    intro "advisory $ADVISORY_ID names $ADVISORY_PACKAGE ${ADVISORY_VERSION:-(every version)}, while the app runs" \
+    intro "$(caption trust)" \
       "Before anything happens in the pod, an advisory for one of the image's packages appears in" \
       "the feed. Nothing in the container changes; PROVBIND's trust loop checks the image again." \
       -- "alert screen: TRUST withdrawn within about 2 s, while the pod still behaves as signed"
@@ -525,7 +566,10 @@ act_trust() {
   if [ "$TRUST" = advisory ] && [[ "$ADVISORY_ID" != [Mm][Aa][Ll]-* ]]; then
     sleep_s 5                # 2 s polling and a margin: a non-MAL advisory must NOT withdraw trust
     if more_than "$before" --cls trust; then py trust | result
-    else ok "no trust alert: $ADVISORY_ID is not a malicious-package advisory, so it is reported and trust stays"; fi
+    else
+      STEP_TEXT="no trust alert: $ADVISORY_ID is not a malicious-package advisory, so it is reported and trust stays"
+      ok "$STEP_TEXT"
+    fi
     return 0
   fi
   if wait_until "$WAIT_S" "the trust alert" -- more_than "$before" --cls trust; then py trust | result
@@ -546,7 +590,7 @@ restore_log() {
 }
 
 act_log() {
-  intro "the alert log verifies; one character changes; verification fails at that record" \
+  intro "$(caption log)" \
     "Every alert is appended to a hash-chained log. We change ONE character in one record, as" \
     "someone covering their tracks would, and verify again." \
     -- "this terminal: OK with N records, then BROKEN at the record that was changed"
@@ -564,7 +608,18 @@ act_log() {
     if [ -n "$k" ]; then tell "one character changed in record k=$k"; else warn "${out:-tamper.sh printed nothing}"; fi
   fi
   verify_log
+  if [ -n "${k:-}" ]; then
+    STEP_TEXT="one character changed in record k=$k: the check fails there; the original log is restored"
+    hold_broken_log
+  fi
   restore_log
+}
+
+LOG_HOLD_S=6
+hold_broken_log() {        # with the board open: show the broken record for a few seconds before the restore
+  [ "$AUTO" != 1 ] && pgrep -f 'eval[.]demo_board' >/dev/null 2>&1 || return 0
+  tell "${D}(the broken log stays on the board for $LOG_HOLD_S s, then the original is back)${N}"
+  sleep_s "$LOG_HOLD_S"
 }
 
 build_unsigned() {         # an unsigned copy of the app, with a digest of its own
@@ -583,7 +638,7 @@ build_unsigned() {         # an unsigned copy of the app, with a digest of its o
 }
 
 act_unsigned() {
-  intro "an unsigned copy of the app is deployed: it fails verification" \
+  intro "$(caption unsigned)" \
     "The same app, built outside the pipeline: no signature, no SBOM or provenance attestations." \
     -- "this terminal: NOT VERIFIED, no envelope; alert screen: HIGH 'Image failed verification'"
   go
@@ -594,6 +649,7 @@ act_unsigned() {
   x deploy_temp "$UNSIGNED" "$ref"
   wait_until "$WAIT_S" "the admission decision" -- has_binding "$UNSIGNED" || true
   py binding --pod-prefix "$UNSIGNED" | result
+  STEP_TEXT=$(py binding --pod-prefix "$UNSIGNED" | sed -n 1p)
   wait_until 20 "the alert" -- more_than "$before" --cls binding || true
   x teardown_temp "$UNSIGNED"
 }
@@ -604,7 +660,8 @@ run_demo() {
   validate
   read -r -a acts <<< "$ACTS"
   echo "${B}PROVBIND live demo${N} · ${acts[*]} · attack $ATTACK · trust $TRUST · pause $PAUSE"
-  echo "${D}  settings: $CONF (make live-demo-settings) · run folder $PROVBIND_RUN · audience screen: make live-demo-view${N}"
+  echo "${D}  settings: $CONF (make live-demo-settings) · run folder $PROVBIND_RUN · audience board: make live-demo-board${N}"
+  PLAN=("${acts[@]}")
   prepare
   if ! has_act envelope; then
     [ "$REDEPLOY" != 1 ] || deploy_app     # REDEPLOY=1 deleted it; no envelope act will deploy it
@@ -613,7 +670,7 @@ run_demo() {
   ACT_TOTAL=${#acts[@]}; ACT_N=0
   for n in "${acts[@]}"; do
     ACT_N=$((ACT_N + 1)); ACT_NAME=$n
-    if ! "act_$n" && [ "$n" = envelope ]; then exit 1; fi
+    if ! run_act "$n" && [ "$n" = envelope ]; then exit 1; fi
     [ "$ACT_N" -ge "$ACT_TOTAL" ] || between
   done
   echo; echo "${B}done in $(( SECONDS - start )) s${N} ${D}· again: make live-demo · change it: $CONF${N}"
@@ -624,10 +681,11 @@ run_one() {                # NAME: one act, on the running services (started if 
   validate
   FRESH=0                  # keep the services and the folder; undo an earlier trust change
   [ "$1" = envelope ] || REDEPLOY=0        # only the envelope act deploys the app
+  PLAN=("$1")
   prepare
   ACT_TOTAL=1; ACT_N=1; ACT_NAME=$1
   if [ "$1" != envelope ]; then wait_envelope quiet || { warn "the app has no envelope"; exit 1; }; fi
-  "act_$1"
+  run_act "$1"
 }
 
 check_ready() {            # one line per item; returns 1 if something required is missing

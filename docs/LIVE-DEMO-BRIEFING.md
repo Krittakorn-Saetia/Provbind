@@ -90,15 +90,20 @@ with the optimised (rate-limited) policies of the final runs, Falco, and the dem
 small Python web app whose dependency, `requestz-helper`, is our harmless stand-in for a compromised
 package. Our pipeline built and signed it: 8 layers, 5,695 files, 109 packages.
 
-**The two screens**
+**The screens**
 - **Presenter terminal:** `make live-demo` (`scripts/live-demo.sh`).
-- **Audience screen:** `make live-demo-view` (`eval/demo_view.py`). It shows one card per alert as it
+- **Audience board:** `make live-demo-board` (`eval/demo_board.py`). One screen, redrawn twice a second
+  from the run folder: what we have (the signed image, every evidence check, the envelope, PROVBIND's
+  services, the sensor, the trust feeds), the steps with each one's result, the most severe alert of the
+  latest step as a card, and the newest records of the hash-chained log, whose chain the board checks
+  itself. The script records each step in `run-demo/logs/demo-steps.jsonl` for it.
+- **Alert screen:** `make live-demo-view` (`eval/demo_view.py`). It shows one card per alert as it
   arrives, and a dim line for each Low record.
 
 **What one `make live-demo` does before the acts**
-1. Stops the previous run's services and moves `run-demo` aside as `run-demo.<date-time>` (the backup
-   recording).
-2. Applies the sensor policies.
+1. Stops the previous run's services.
+2. Applies the sensor policies, moves `run-demo` aside as `run-demo.<date-time>` (the backup recording),
+   and lists the run's steps in the new folder, so the board shows them at once.
 3. Checks once per app start that Tetragon sees writes in the app, and restarts the app if not. After a
    reboot the app can start before Tetragon is ready, and Tetragon only applies its write checks to pods it
    saw start.

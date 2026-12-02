@@ -4,6 +4,10 @@ One command, about a minute, the same every time. It runs on the demo PC (kind, 
 local registry), and everything the audience sees is real: the cluster, the sensor and PROVBIND's
 services. The only exception is plan B, a replay of an earlier run, and the screen says so.
 
+The audience watches one screen while you run the demo in another: the **board** (`make live-demo-board`)
+lists what we have, the steps as they run, the newest alert and the hash-chained log. The older alert
+screen (`make live-demo-view`) shows only the alert cards.
+
 The one-page version, with every setting and the steps from start to finish, is
 `docs/LIVE-DEMO-CHEATSHEET.md`. The briefing (the project, the demo in technical detail, the comparison,
 what is left out and likely questions) is `docs/LIVE-DEMO-BRIEFING.md`.
@@ -38,17 +42,44 @@ Rekor log.
 ### Every time you show it
 
 1. Open two terminals in `~/Provbind` and run `source .venv/bin/activate` in both.
-2. Terminal 1: `make live-demo-view`. Leave it open the whole time.
+2. Terminal 1, the audience's: `make live-demo-board`. Leave it open the whole time and put it on the
+   projector (or `make live-demo-view` for the alert cards only).
 3. Terminal 2: `make live-demo`. It takes about a minute and ends with `done in N s`.
 4. To show it again, run `make live-demo` again. There is nothing to reset in between.
 5. When you are finished: `make live-demo-stop`.
 
 Each `make live-demo`:
 1. Restarts PROVBIND on a fresh run folder. The previous run is kept as `run-demo.<date-time>` for plan B.
-2. Clears the audience screen, which starts over by itself.
+2. Starts the audience screen over by itself: the board lists the run's steps at once and fills in as
+   they run.
 3. Runs five acts with 10 s between them, so the audience can read each result.
 
 Nothing needs undoing between runs: the advisory, the key state and the log edit all stay in the old folder.
+
+### The audience board
+
+`make live-demo-board` fills one screen and redraws it twice a second from the run folder:
+
+| Part | What it shows | From |
+|---|---|---|
+| WHAT WE HAVE | the signed image and its pod; the evidence checked for it (signature, SBOM, provenance, Rekor log, signer, manifest and config); the envelope (layers, files, packages, programs in the closure, compile time); the builder, commit and Rekor entry; PROVBIND's four services and Falco (✓ running); the sensor's events; the image's trust, the signing key and the advisories | `bindings.json`, `contexts/`, `envelopes/`, `demo.pids`, `rec.jsonl`, `trust/`, `keystatus.json`, `advisories/` |
+| STEPS | each act, ✓ done, ▶ running, · next or ✗ failed, with its caption and, under it, its result: the compile time, the alerts it raised, the trust delay | `logs/demo-steps.jsonl`, written by `make live-demo` |
+| ALERT | the most severe alert of the latest step that raised one, as a card: what happened, the layer and package, the process | `alerts.jsonl` |
+| LOG | the newest records of the hash-chained log: k, time, the record's hash ← the hash before it, the alert; and whether the chain verifies | `log/violations.jsonl`, checked by the board itself |
+
+The line under the title says what is happening now: the running step and how long it has run, or
+`All N steps done in N s`. The header says `LIVE` while PROVBIND's services run.
+
+In the log act the board shows `✗ BROKEN at record k=…` and that record in red, its stored hash ≠ the
+hash of its record now. While the board is open, the script keeps the changed log for 6 s before it
+restores it, so the audience can read it; then the chain verifies again.
+
+Size: 100 columns and 40 rows show everything. On fewer rows each step takes one line, then the alert
+card is left out; from 180 columns the board uses two columns. The board only reads the run folder.
+
+What it looks like, drawn from a sample run folder (made-up values, not a recorded run):
+`docs/figures/live-demo/board-preview-step3.png` (step 3 running) and
+`docs/figures/live-demo/board-preview-log-act.png` (the log act, with the changed record in red).
 
 ### If the venue has no internet
 
@@ -119,7 +150,7 @@ These are given on the command line only:
 | `DRY_RUN=1` | prints the commands instead of running them; needs no cluster |
 | `PROVBIND_OFFLINE=1` | checks signatures without the public Rekor log (Section 1) |
 | `DEMO_CONF=FILE` | reads another settings file, so you can keep variants: `cp testbed/live-demo.conf testbed/talk.conf`, edit it, then `make live-demo DEMO_CONF=testbed/talk.conf` |
-| `DEMO_RUN=DIR` | another run folder (default `./run-demo`); give the same one to `make live-demo-view` |
+| `DEMO_RUN=DIR` | another run folder (default `./run-demo`); give the same one to `make live-demo-board` or `make live-demo-view` |
 
 A setting with a value the demo cannot use stops the run before anything starts, with a message naming
 the setting and its allowed values.
@@ -127,7 +158,8 @@ the setting and its allowed values.
 ## 3. The acts
 
 Each act prints one caption line on the presenter's terminal, runs, then prints what happened. With
-`CAPTIONS=long` it also prints what to say and what to watch.
+`CAPTIONS=long` it also prints what to say and what to watch. The board shows the same caption as a step
+and the act's result under it; the alert screen shows the act's alerts as cards.
 
 | Act | The audience sees | About |
 |---|---|---|
@@ -136,7 +168,7 @@ Each act prints one caption line on the presenter's terminal, runs, then prints 
 | `shell` | dim lines only on the alert screen; Falco alerts | 6 s |
 | `trust` | a TRUST card within about 2 s, while the pod still behaves | 3 s |
 | `attack` | the attack's alerts, with layer and package; Falco's | 8 s |
-| `log` | the log verifies, one character changes, then it fails at that record | 2 s |
+| `log` | the log verifies, one character changes, then it fails at that record; the board shows the broken record for 6 s | 2 s, 8 s with the board |
 | `unsigned` | NOT VERIFIED, and a HIGH card | 30–40 s, plus about a minute once to build the image |
 
 ### envelope: the signed evidence becomes an envelope (contribution 1)
@@ -225,9 +257,9 @@ One live run is a demonstration, not a measurement.
 | When | What |
 |---|---|
 | Once on the demo PC | Section 1, *Once, on the demo PC* |
-| The day before | `make live-demo-view` in one terminal, then `make live-demo` twice in the other: the second run proves it repeats. Note the `done in N s`, and try the settings you plan to use |
+| The day before | `make live-demo-board` in one terminal, then `make live-demo` twice in the other: the second run proves it repeats. Note the `done in N s`, and try the settings you plan to use |
 | 30 minutes before | `make live-demo-check`, then one `make live-demo`, which also gives plan B a fresh recording |
-| 5 minutes before | Open both terminals side by side, about 100 columns each, font about 20 pt; mute notifications |
+| 5 minutes before | Make the board's terminal at least 100 columns by 40 rows (maximised, font about 20 pt) and put it on the projector; keep your terminal on the laptop screen; mute notifications |
 
 `make live-demo-check` only reads. It lists what is ready (✓) and what is missing (!). Optional items (-)
 only limit what an act can show, such as Falco's side of the comparison.
@@ -259,6 +291,9 @@ python3 -m eval.demo_view --replay run-demo.<date-time>/alerts.jsonl --step
 
 The header says `REPLAY of a recorded run, not live`; tell the audience too. `--speed 2` replays with the
 recorded timing instead, twice as fast.
+
+The board shows how an earlier run ended, with its steps, its log and what it had:
+`python3 -m eval.demo_board --run run-demo.<date-time>`. Its header says the services have stopped.
 
 As a last resort, record a rehearsal's screen (OBS, or `asciinema rec`) and keep the video on the laptop.
 
@@ -294,13 +329,16 @@ the restart by itself.
 |---|---|
 | `testbed/live-demo.conf` | The settings, with a comment on each |
 | `scripts/live-demo.sh` | `run` (the default), `act NAME`, `check`, `setup`, `settings`, `reset`, `stop`, `diagnose`, `help`. `AUTO=1` skips every pause; `DRY_RUN=1` prints the commands without a cluster |
+| `eval/demo_board.py` | The audience board: what we have, the steps, the newest alert and the log; `--follow` redraws it twice a second and starts over when the run folder is replaced |
 | `eval/demo_view.py` | The alert screen: `--follow` live (it starts over when the run folder is replaced), `--replay FILE` for plan B |
+| `run-demo/logs/demo-steps.jsonl` | The script's record of its steps for the board: the plan, then the start and end of each act, with the number of alerts written so far |
 | `eval/live_demo.py` | The presenter terminal's counts and summaries, and the trust act's OSV advisory |
 | `testbed/scenarios/` | The scenario pieces the acts reuse: `lib.sh`, `deploy_lib.sh`, `tamper.sh` |
 
 With `FRESH=1`, each run:
 1. Stops the previous run's services.
-2. Moves `run-demo` aside and applies one sensor policy set.
+2. Applies one sensor policy set, moves `run-demo` aside, and lists the run's steps in the new folder, so
+   the board shows them at once.
 3. Starts the controller, the node, the alert engine, the trust loop and the Falco capture. Their logs go
    to `run-demo/logs/`.
 

@@ -29,26 +29,30 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
    - "a signed image is known": run `export COSIGN_PASSWORD='…'`, then `make demo-app`.
    - **Never run `make up`**: it fails while the cluster exists.
 
-### Step 2: the audience screen (terminal 2)
-1. Open a second terminal with **Ctrl+Alt+T**. This is **terminal 2**.
+### Step 2: the audience board (terminal 2)
+1. Open a second terminal with **Ctrl+Alt+T**. This is **terminal 2**, the one the audience sees.
 2. Type:
    ```bash
-   cd ~/Provbind && source .venv/bin/activate && make live-demo-view
+   cd ~/Provbind && source .venv/bin/activate && make live-demo-board
    ```
-3. **You should see:** `PROVBIND · live alerts`, and then it waits. Leave it open the whole time and do not
-   type in it. It clears itself at every run.
+3. **You should see:** `PROVBIND · live demo` at the top, then **WHAT WE HAVE**, **STEPS** and **LOG**
+   (from the last run, or `Waiting for the run folder`). Leave it open the whole time and do not type in it.
+   It starts over by itself at every run.
+4. Maximise this window: the board needs about 100 columns and 40 rows. Press **Ctrl and +** to enlarge
+   the font while everything still fits.
+5. Only the alert cards, as in the first demo: `make live-demo-view` instead.
 
 ### Step 3: practice once (terminal 1, before the audience arrives)
 1. Type the command you will use in the demo (Step 4), for example:
    ```bash
    make live-demo PAUSE=enter CAPTIONS=long
    ```
-2. **You should see:** `[1/5] envelope` through `[5/5] log`, then `done in N s`. Alert cards appear in
-   terminal 2.
+2. **You should see:** `[1/5] envelope` through `[5/5] log`, then `done in N s`. In terminal 2 the board
+   lists the five steps at once, ticks them off one by one, and the log fills up.
 3. The first run after a power-on may say `restarting the app (about 20 s)`. That is normal, and it is why
    you practise first.
 4. You should not see a line starting with `!`. If you do, see the problems table below.
-5. Put the two terminals side by side and press **Ctrl and +** in each to enlarge the font.
+5. Put terminal 2 (the board) on the projector and keep terminal 1 on your laptop screen.
 
 ### Step 4: the demo (terminal 1)
 1. Say the opening line: *"PROVBIND builds a rulebook from the image's signed evidence before anything
@@ -71,13 +75,20 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
    | attack | `CRITICAL 84`, `CRITICAL 90`, `HIGH 72`, `(same incident)` | "Caught, traced to the image layer, one incident." |
    | log | `OK: N records`, then `BROKEN at record k=…` | "The evidence cannot be quietly edited." |
 
-4. Close: *"The numbers are on the slides: one live run is a demonstration, not a measurement."*
-5. **The demo stops by itself** after the last act. To show it again, type the same command again.
-6. To abort in the middle of a run: **Ctrl+C** in terminal 1.
+4. On the board, point at:
+   - **WHAT WE HAVE**, before the first act: the signed image, every evidence check ✓, the envelope
+     compiled in seconds, PROVBIND's services and the sensor;
+   - **STEPS**, as each one ticks: the result appears under it;
+   - **ALERT** in the attack act: what happened, and the layer and package it comes from;
+   - **LOG** in the log act: the record changed in red, `BROKEN at record k=…`, for 6 s; then the
+     original is back and the chain verifies again.
+5. Close: *"The numbers are on the slides: one live run is a demonstration, not a measurement."*
+6. **The demo stops by itself** after the last act. To show it again, type the same command again.
+7. To abort in the middle of a run: **Ctrl+C** in terminal 1.
 
 ### Step 5: finish
 1. In terminal 1: `make live-demo-stop` (stops PROVBIND's background services).
-2. In terminal 2: **Ctrl+C** (closes the audience screen).
+2. In terminal 2: **Ctrl+C** (closes the audience board).
 3. Shut down from **Ubuntu's menu → Power Off**, or close the VM window and choose **"Save the machine
    state"**. Never choose "Power off the machine".
 
@@ -104,7 +115,7 @@ involved.
 | No `(.venv)`, or `No module named …` | Run `source .venv/bin/activate` in that terminal |
 | One act needs repeating | `make live-demo-act ACT=attack` (or `envelope`, `shell`, `trust`, `log`) |
 | `/proc/…/cmdline: No such file or directory` at the start | Harmless (after a hard power-off); `git pull origin claude/zen-hypatia-pyrg25` removes it |
-| Nothing works in front of the audience | Backup replay: in terminal 2 press Ctrl+C, type `ls -d run-demo.2*`, then `python3 -m eval.demo_view --replay run-demo.<one of those names>/alerts.jsonl --step`, and press Enter for each act. Say it is a recording |
+| Nothing works in front of the audience | Backup replay: in terminal 2 press Ctrl+C, type `ls -d run-demo.2*`, then `python3 -m eval.demo_view --replay run-demo.<one of those names>/alerts.jsonl --step`, and press Enter for each act. Say it is a recording. `python3 -m eval.demo_board --run run-demo.<one of those names>` shows how that run ended: what it had, its steps and its log |
 
 ---
 
@@ -221,7 +232,7 @@ A wrong value is safe: the demo refuses to start and lists the allowed values.
 | `DRY_RUN=1` | prints the commands without running them | `make live-demo DRY_RUN=1` |
 | `PROVBIND_OFFLINE=1` | for a venue without internet: skips the Rekor check | `make live-demo PROVBIND_OFFLINE=1` |
 | `DEMO_CONF=FILE` | uses another settings file | `make live-demo DEMO_CONF=testbed/talk.conf` |
-| `DEMO_RUN=DIR` | another run folder; give the same one to `make live-demo-view` | `make live-demo DEMO_RUN=./run-demo2` |
+| `DEMO_RUN=DIR` | another run folder; give the same one to `make live-demo-board` | `make live-demo DEMO_RUN=./run-demo2` |
 | `ACT=NAME` | with `make live-demo-act`: the act to repeat | `make live-demo-act ACT=attack` |
 
 ### 2.6 Ready-made versions

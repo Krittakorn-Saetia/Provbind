@@ -11,10 +11,18 @@
     python -m eval.live_demo lines    --file F            # number of lines, 0 when F does not exist
     python -m eval.live_demo advisory --run R --id MAL-2026-9001 --ecosystem PyPI --package requestz-helper \
                                       [--pkg-version 0.1.0]  # write the trust act's advisory; prints its path
+    python -m eval.live_demo step     --run R --event plan --item envelope=CAPTION ... [--setting K=V ...]
+    python -m eval.live_demo step     --run R --event start|done --n 2 --act shell [--text T] [--ok 1|0]
+                                      # the demo's steps, for the audience board (eval/demo_board.py)
 
-Prints plain text for the presenter's terminal (docs/LIVE-DEMO.md). Every command but `advisory` only
-reads. A summary whose data is not there yet prints one line saying so; every command exits 0, so the
-demo goes on.
+Prints plain text for the presenter's terminal (docs/LIVE-DEMO.md). Every command but `advisory` and
+`step` only reads. A summary whose data is not there yet prints one line saying so; every command exits
+0, so the demo goes on.
+
+`step` appends one event to <run>/logs/demo-steps.jsonl, the demo script's own log of its steps (the
+run folder's logs/ holds the demo's service logs too; no PROVBIND part reads it). plan lists the acts
+with their captions; start and done mark one act. Each event records alerts_at, the number of complete
+lines in alerts.jsonl at that moment, so the board can count each act's alerts without comparing clocks.
 """
 from __future__ import annotations
 
@@ -24,6 +32,7 @@ import os
 import re
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 from eval.demo_view import clause_parts, title_of
@@ -273,11 +282,57 @@ def lines_in(path: Path) -> int:
         return 0
 
 
+STEPS_FILE = Path("logs") / "demo-steps.jsonl"
+
+
+def complete_lines(path: Path) -> int:
+    """The number of newline-terminated lines: a line still being written is not counted."""
+    try:
+        with open(path, "rb") as f:
+            return sum(chunk.count(b"\n") for chunk in iter(lambda: f.read(1 << 16), b""))
+    except OSError:
+        return 0
+
+
+def pairs(items) -> list[tuple[str, str]]:
+    """["envelope=caption text", ...] -> [("envelope", "caption text"), ...]; an item without "=" has no text."""
+    out = []
+    for item in items or []:
+        key, _, value = str(item).partition("=")
+        if key:
+            out.append((key, value))
+    return out
+
+
+def write_step(run: Path, event: str, n: int | None = None, act: str | None = None, text: str | None = None,
+               ok: bool | None = None, items=None, settings=None) -> dict:
+    """Append one step event to <run>/logs/demo-steps.jsonl (append-only, one JSON object per line)."""
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    entry: dict = {"time": now, "event": event}
+    if event == "plan":
+        entry["acts"] = [{"n": i, "act": name, "caption": caption} for i, (name, caption) in enumerate(pairs(items), 1)]
+        entry["settings"] = dict(pairs(settings))
+    if n is not None:
+        entry["n"] = n
+    if act:
+        entry["act"] = act
+    if text:
+        entry["text"] = text
+    if ok is not None:
+        entry["ok"] = bool(ok)
+    entry["alerts_at"] = complete_lines(Path(run) / "alerts.jsonl")
+    path = Path(run) / STEPS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return entry
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m eval.live_demo", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", choices=("count", "envelope", "since", "incident", "trust", "binding", "falco", "lines",
-                                     "advisory"))
+                                     "advisory", "step"))
     ap.add_argument("--run", default=os.environ.get("PROVBIND_RUN", "./run"))
     ap.add_argument("--cls")
     ap.add_argument("--sub")
@@ -292,9 +347,21 @@ def main(argv=None) -> int:
     ap.add_argument("--ecosystem", default="PyPI", help="advisory: the OSV ecosystem (default PyPI)")
     ap.add_argument("--package", help="advisory: the package name")
     ap.add_argument("--pkg-version", default="", help="advisory: the affected version (default: every version)")
+    ap.add_argument("--event", choices=("plan", "start", "done"), help="step: what happened")
+    ap.add_argument("--n", type=int, help="step: the act's number in the plan")
+    ap.add_argument("--act", help="step: the act's name")
+    ap.add_argument("--text", help="step: the caption (start) or the result (done)")
+    ap.add_argument("--ok", type=int, choices=(0, 1), help="step done: 1 the act finished, 0 it failed")
+    ap.add_argument("--item", action="append", help="step plan: NAME=CAPTION, once per act, in order")
+    ap.add_argument("--setting", action="append", help="step plan: KEY=VALUE, a setting the board shows")
     args = ap.parse_args(argv)
     run = Path(args.run)
-    if args.what == "count":
+    if args.what == "step":
+        if not args.event:
+            ap.error("step needs --event")
+        write_step(run, args.event, args.n, args.act, args.text, None if args.ok is None else bool(args.ok),
+                   args.item, args.setting)
+    elif args.what == "count":
         print(count(run, args.cls, args.sub, "low" if args.low else "alerts" if args.alerts else "any"))
     elif args.what == "lines":
         print(lines_in(Path(args.file or run / "falco.jsonl")))
