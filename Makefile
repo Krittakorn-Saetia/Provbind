@@ -202,7 +202,8 @@ demo:  ## the Sprint Handoff §1.1 demo, after make up and make demo-app (needs 
 # Its settings are in testbed/live-demo.conf; one given here wins for that run: make live-demo ATTACK=overwrite
 DEMO_RUN ?= ./run-demo
 .PHONY: live-demo live-demo-board live-demo-log live-demo-data live-demo-view live-demo-setup live-demo-check \
-        live-demo-settings live-demo-act live-demo-reset live-demo-stop live-demo-diagnose live-demo-evidence
+        live-demo-settings live-demo-act live-demo-reset live-demo-stop live-demo-diagnose live-demo-evidence \
+        live-demo-video live-demo-video-check
 
 live-demo:  ## live demo: about a minute, hands-free; settings in testbed/live-demo.conf (docs/LIVE-DEMO.md)
 	PROVBIND_RUN=$(DEMO_RUN) ./scripts/live-demo.sh run
@@ -218,6 +219,12 @@ live-demo-data:  ## live demo: the data we used (scenarios, ML-A images, ML-B wi
 
 live-demo-view:  ## live demo: the alert cards screen, in a second terminal (starts over at every run)
 	python3 -m eval.demo_view --run $(DEMO_RUN) --follow
+
+live-demo-video:  ## live demo as a video of a minute or less, in one full-screen terminal: the data, then the board
+	PROVBIND_RUN=$(DEMO_RUN) ./scripts/live-demo-video.sh run
+
+live-demo-video-check:  ## live demo video: is the terminal big enough (180 x 45), and is everything ready? (reads only)
+	PROVBIND_RUN=$(DEMO_RUN) ./scripts/live-demo-video.sh check
 
 live-demo-setup:  ## live demo, once: check everything, deploy the signed app, build the unsigned copy if ACTS has it
 	PROVBIND_RUN=$(DEMO_RUN) ./scripts/live-demo.sh setup

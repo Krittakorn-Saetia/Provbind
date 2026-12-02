@@ -3,6 +3,7 @@
     python -m eval.demo_data --step                 # one dataset per page, Enter for the next (make live-demo-data)
     python -m eval.demo_data                        # every page at once
     python -m eval.demo_data --page scenarios       # one page: scenarios, images, windows or demo
+    python -m eval.demo_data --video                # all four on one screen (make live-demo-video, 180+ columns)
 
 Every number comes from a file in this repository (or, for the demo page, the live demo's run folder):
 
@@ -14,7 +15,9 @@ Every number comes from a file in this repository (or, for the demo page, the li
 4. demo: the demo image's signed evidence as the live demo compiled it (run-demo/envelopes/): its layers,
    files and SBOM packages, with the stand-in compromised package marked.
 
-It only reads.
+--video puts the four on one screen for the one-minute video: the scenarios on the left, the two
+training sets and the demo image beside them. summary() gives the board (eval/demo_board.py) the
+same numbers in three lines. It only reads.
 """
 from __future__ import annotations
 
@@ -22,10 +25,12 @@ import argparse
 import csv
 import json
 import os
+import re
 import shutil
 import sys
 import textwrap
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 
 from eval.demo_view import COLOURS, RESET, package_name
@@ -36,6 +41,8 @@ CORPUS = ROOT / "ml" / "data" / "dataset.jsonl"
 WINDOWS = ROOT / "ml" / "data" / "mlb"
 PAGES = ("scenarios", "images", "windows", "demo")
 STANDIN = "requestz-helper"           # the harmless stand-in for a compromised dependency
+LEARNED_FROM = 3                      # ML-A learns the capabilities used by at least this many images
+VIDEO_WIDE = 160                      # columns from which --video puts pages 2-4 beside the scenarios
 
 # What each scenario does (from the header of its script in testbed/scenarios/, docs/COMPARISON-RUN.md §3).
 SCENARIOS = {
@@ -60,6 +67,7 @@ SCENARIOS = {
     "ak-3": ("trust", "the signing key is revoked, then the image is deployed", "deploy-revoked-key.sh"),
 }
 KINDS = {"attack": "runtime attack", "trust": "trust problem", "benign": "benign"}
+ANSI = re.compile(r"\033\[[0-9;?]*[A-Za-z]")
 STYLES = {**COLOURS, "ok": "\033[1;32m", "bad": "\033[1;91m", "title": "\033[1;96m", "label": "\033[36m"}
 
 
@@ -110,6 +118,11 @@ def read_jsonl(path: Path, limit: int | None = None) -> list[dict]:
     return out
 
 
+def kind_of(row: dict) -> str:
+    """attack, trust or benign: from SCENARIOS, else from the results file's truth column."""
+    return SCENARIOS.get(row.get("scenario"), ("attack" if row.get("truth") == "malicious" else "benign",))[0]
+
+
 def count_lines(path: Path) -> int:
     try:
         with open(path, "rb") as f:
@@ -126,7 +139,7 @@ def scenarios_page(width: int, colour: bool, results: Path = RESULTS) -> list[st
     runs = {k: 0 for k in KINDS}
     caught = {k: 0 for k in KINDS}
     for r in rows:
-        kind = SCENARIOS.get(r["scenario"], ("attack" if r.get("truth") == "malicious" else "benign",))[0]
+        kind = kind_of(r)
         runs[kind] += int(r.get("runs") or 0)
         caught[kind] += int(r.get("PROVBIND") or 0)
     lines = title(f"1  THE EVALUATION SCENARIOS (dataset D4): {len(rows)} scenarios × 5 runs = "
@@ -138,9 +151,7 @@ def scenarios_page(width: int, colour: bool, results: Path = RESULTS) -> list[st
     what_w = max(width - 33, 30)
     groups = (("attack", "RUNTIME ATTACKS"), ("trust", "TRUST PROBLEMS"), ("benign", "BENIGN RUNS"))
     for kind, heading in groups:
-        mine = sorted((r for r in rows if SCENARIOS.get(r["scenario"], ("attack" if r.get("truth") == "malicious"
-                                                                         else "benign",))[0] == kind),
-                      key=lambda r: r["scenario"])
+        mine = sorted((r for r in rows if kind_of(r) == kind), key=lambda r: r["scenario"])
         if not mine:
             continue
         lines.append("")
@@ -172,13 +183,14 @@ def images_page(width: int, colour: bool, corpus: Path = CORPUS) -> list[str]:
         return [paint(f"no corpus at {corpus}", "bad", colour)]
     labels = [lab for r in rows for lab in r.get("labels") or []]
     per = Counter(labels)
-    learned = sorted(c for c, n in per.items() if n >= 3)
+    learned = sorted(c for c, n in per.items() if n >= LEARNED_FROM)
     nfeat = len(rows[0].get("features") or {})
     lines = title(f"2  ML-A'S CAPABILITY CORPUS (dataset D1): {len(rows)} images, each run twice for 120 s "
                   f"under Tetragon", "ml/data/dataset.jsonl (labels in ml/data/labels.jsonl)", colour, width)
     lines += para(f"{nfeat} features per image (the image, its packages, its closure, its deployment) · "
                   f"{len(per)} distinct capabilities, {len(labels) / len(rows):.2f} per image", width, colour)
-    lines += para(f"learned: the {len(learned)} used by 3 or more images ({', '.join(learned)})", width, colour)
+    lines += para(f"learned: the {len(learned)} used by {LEARNED_FROM} or more images ({', '.join(learned)})",
+                  width, colour)
     lines.append("")
     lines.append(paint(fit(f"   {'image':<28} {'capabilities it used':<52} both runs", width), "label", colour))
     for r in rows:
@@ -223,17 +235,21 @@ def windows_page(width: int, colour: bool, folder: Path = WINDOWS) -> list[str]:
 
 
 # --- page 4: the demo image's signed evidence -------------------------------------------------------------
-def demo_page(width: int, colour: bool, run: Path) -> list[str]:
+def demo_envelope(run: Path) -> dict | None:
+    """The first envelope with packages in the run folder: the demo image's."""
     envs = sorted((run / "envelopes").glob("*.json")) if (run / "envelopes").is_dir() else []
-    env = None
     for path in envs:
         try:
             doc = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if isinstance(doc, dict) and doc.get("packages"):
-            env = doc
-            break
+            return doc
+    return None
+
+
+def demo_page(width: int, colour: bool, run: Path) -> list[str]:
+    env = demo_envelope(run)
     lines = title("4  THE DEMO IMAGE'S SIGNED EVIDENCE: what the live demo compiled its envelope from",
                   f"{run}/envelopes/ (make live-demo-evidence saves the SBOM, the provenance and the signatures)",
                   colour, width)
@@ -268,16 +284,129 @@ def demo_page(width: int, colour: bool, run: Path) -> list[str]:
     return lines
 
 
+# --- all four on one screen, for the one-minute video (make live-demo-video) -------------------------------
+def vlen(text: str) -> int:
+    return len(ANSI.sub("", text))
+
+
+def heading(text: str, source: str, colour: bool, width: int) -> list[str]:
+    """A title and its source, without the blank line under them: the side panel is short of rows."""
+    return ([paint(line, "title", colour) for line in textwrap.wrap(text, max(width, 40), subsequent_indent="   ")]
+            + para(f"from {source}", width, colour, "dim"))
+
+
+def side_panel(width: int, colour: bool, run: Path, corpus: Path = CORPUS, folder: Path = WINDOWS) -> list[str]:
+    """Pages 2 to 4 in short, for beside the scenarios: the two training sets and the demo image."""
+    lines: list[str] = []
+    rows = read_jsonl(corpus)
+    if rows:
+        per = Counter(lab for r in rows for lab in r.get("labels") or [])
+        learned = sorted(c.replace("CAP_", "") for c, n in per.items() if n >= LEARNED_FROM)
+        lines += heading(f"2  ML-A'S CAPABILITY CORPUS (dataset D1): {len(rows)} images, each run twice for "
+                         f"120 s under Tetragon", "ml/data/dataset.jsonl", colour, width)
+        lines += para(f"{len(rows[0].get('features') or {})} features per image · {len(per)} distinct capabilities · "
+                      f"learned: the {len(learned)} used by {LEARNED_FROM} or more images ({', '.join(learned)})",
+                      width, colour)
+        used = [r for r in rows if r.get("labels")]
+        name_w = min(max((len(str(r.get("image"))) for r in used), default=10) + 2, 28)
+        lines.append(paint(fit(f"   {'image':<{name_w}}capabilities it used", width), "label", colour))
+        for r in used:
+            image = str(r.get("image"))
+            line = fit(f"   {fit(image, name_w - 1):<{name_w}}"
+                       + ", ".join(c.replace("CAP_", "") for c in r.get("labels") or []), width)
+            mark = "  ← our demo app" if "demo-app" in image and len(line) + 16 <= width else ""
+            lines.append(paint(line, "plain", colour) + paint(mark, "high", colour))
+        none = [str(r.get("image")) for r in rows if not r.get("labels")]
+        if none:
+            lines += para(f"none ({len(none)} images): {', '.join(none)}", width, colour, "dim")
+    images = sorted(p for p in folder.glob("*") if p.is_dir()) if folder.is_dir() else []
+    if images:
+        counts = {name: sum(count_lines(i / f"{name}.jsonl") for i in images)
+                  for name in ("train", "validation", "heldout")}
+        sample = read_jsonl(images[0] / "train.jsonl", limit=1)
+        nfeat = len((sample[0].get("features") or {}) if sample else {})
+        lines += [""] + heading(f"3  ML-B'S BENIGN WINDOWS (dataset D2): {sum(counts.values())} windows of the demo "
+                                f"image under ordinary load", "ml/data/mlb/<image digest>/", colour, width)
+        lines += para(f"{counts['train']} to train · {counts['validation']} to set the threshold · "
+                      f"{counts['heldout']} held out (a second run, an hour later) · {nfeat} features per window, "
+                      f"scored by an Isolation Forest", width, colour)
+    lines += [""] + heading("4  THE DEMO IMAGE: what the live demo compiles its envelope from",
+                            f"{run}/envelopes/ (the last run)", colour, width)
+    env = demo_envelope(run)
+    if not env:
+        return lines + para("no envelope yet: run make live-demo once first", width, colour, "dim")
+    image = env.get("image") or {}
+    packages = env.get("packages") or {}
+    lines.append(paint(fit(f"   {image.get('ref') or image.get('digest')}", width), "plain", colour))
+    lines += para(f"{len(env.get('layers') or [])} layers · {len(env.get('files') or {}):,} files · "
+                  f"{len(packages):,} packages in the SBOM · {len(env.get('closure') or [])} programs the "
+                  f"entrypoint can reach", width, colour)
+    standin = next(((purl, info) for purl, info in packages.items() if STANDIN in str(purl)), None)
+    if standin:
+        depth = (standin[1] or {}).get("depth")
+        lines += para(f"{package_name(standin[0]) or STANDIN}" + (f" (depth {depth})" if depth is not None else "")
+                      + ": our harmless stand-in for a compromised dependency", width, colour, "high")
+    return lines
+
+
+def video_page(width: int, colour: bool, run: Path, results: Path = RESULTS) -> list[str]:
+    """The four datasets on one screen: the scenarios on the left, pages 2 to 4 in short beside them."""
+    if width < VIDEO_WIDE:
+        return scenarios_page(width, colour, results) + [""] + side_panel(width, colour, run)
+    left_w = min(110, (width - 3) * 56 // 100)
+    right_w = width - 3 - left_w
+    left, right = scenarios_page(left_w, colour, results), side_panel(right_w, colour, run)
+    bar = paint("│", "dim", colour)
+    out = []
+    for i in range(max(len(left), len(right))):
+        part = left[i] if i < len(left) else ""
+        out.append((part + " " * max(left_w - vlen(part), 0) + f" {bar} " + (right[i] if i < len(right) else ""))
+                   .rstrip())
+    return out
+
+
+@lru_cache(maxsize=None)
+def summary(results: Path = RESULTS, corpus: Path = CORPUS, folder: Path = WINDOWS) -> dict:
+    """The numbers the board shows beside the demo, from the same files as the pages: the evaluation's
+    runs and results (D4) and the two training sets (D1, D2). Read once: they do not change during a demo."""
+    out: dict = {}
+    rows = read_csv(results)
+    if rows:
+        runs, hits = Counter(), Counter()
+        for r in rows:
+            runs[kind_of(r)] += int(r.get("runs") or 0)
+            hits[kind_of(r)] += int(r.get("PROVBIND") or 0)
+        bad = runs["attack"] + runs["trust"]
+        caught, flagged = hits["attack"] + hits["trust"], hits["benign"]
+        precision = caught / (caught + flagged) if caught + flagged else 0.0
+        recall = caught / bad if bad else 0.0
+        per = {int(r.get("runs") or 0) for r in rows}
+        out.update(scenarios=len(rows), runs=sum(runs.values()), per_scenario=per.pop() if len(per) == 1 else None,
+                   attack_runs=runs["attack"], trust_runs=runs["trust"], benign_runs=runs["benign"],
+                   bad_runs=bad, caught=caught, flagged=flagged,
+                   f1=2 * precision * recall / (precision + recall) if precision + recall else 0.0)
+    images = read_jsonl(corpus)
+    if images:
+        out.update(images=len(images), image_features=len(images[0].get("features") or {}))
+    folders = sorted(p for p in folder.glob("*") if p.is_dir()) if folder.is_dir() else []
+    if folders:
+        out["windows"] = sum(count_lines(f / f"{name}.jsonl") for f in folders
+                             for name in ("train", "validation", "heldout"))
+        sample = read_jsonl(folders[0] / "train.jsonl", limit=1)
+        out["window_features"] = len((sample[0].get("features") or {}) if sample else {})
+    return out
+
+
 def pages(width: int, colour: bool, run: Path) -> dict[str, list[str]]:
     return {"scenarios": scenarios_page(width, colour), "images": images_page(width, colour),
             "windows": windows_page(width, colour), "demo": demo_page(width, colour, run)}
 
 
-def header(colour: bool, width: int) -> list[str]:
+def header(colour: bool, width: int, rule: int = 120) -> list[str]:
     note = "   every number below comes from a file in this repository"
     return [paint(" PROVBIND · the data we used", "head", colour)
             + paint(note if width >= 28 + len(note) else "", "dim", colour),
-            paint("─" * min(width, 120), "dim", colour), ""]
+            paint("─" * min(width, rule), "dim", colour), ""]
 
 
 def main(argv=None) -> int:
@@ -285,6 +414,8 @@ def main(argv=None) -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--step", action="store_true", help="one page at a time, Enter for the next")
     ap.add_argument("--page", choices=PAGES, action="append", help="only this page (repeatable)")
+    ap.add_argument("--video", action="store_true",
+                    help="all four on one screen, for the one-minute video (make live-demo-video)")
     ap.add_argument("--run", default=os.environ.get("PROVBIND_RUN", "./run-demo"),
                     help="the live demo's run folder, for the demo page (default $PROVBIND_RUN or ./run-demo)")
     ap.add_argument("--width", type=int, help="columns (default: the terminal's)")
@@ -292,6 +423,10 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     colour = sys.stdout.isatty() and not args.no_color
     width = args.width or shutil.get_terminal_size((110, 40)).columns
+    if args.video:
+        for line in header(colour, width, rule=width) + video_page(width, colour, Path(args.run)):
+            print(line)
+        return 0
     chosen = args.page or list(PAGES)
     all_pages = pages(width, colour, Path(args.run))
     for i, name in enumerate(chosen):

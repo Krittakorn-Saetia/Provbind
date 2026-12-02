@@ -116,6 +116,24 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
 3. Shut down from **Ubuntu's menu → Power Off**, or close the VM window and choose **"Save the machine
    state"**. Never choose "Power off the machine".
 
+### Instead: a one-minute video (one terminal, recorded)
+Everything above, by itself, in about 50 s: the data, then the board with the steps, the log and the
+services' activity. The full guide is in `docs/LIVE-DEMO.md`, Section 1, *A one-minute video*.
+1. One terminal, full screen (**F11**):
+   ```bash
+   cd ~/Provbind && source .venv/bin/activate && make live-demo-video-check
+   ```
+2. **You should see:** `✓ the terminal is …: big enough for the video`. If it shows `!`, press **Ctrl and -**
+   until it shows ✓; then **Ctrl and +** while it still does, for larger text. The other lines are
+   `make live-demo-check`'s.
+3. Practise once: `make live-demo-video`, Enter, and watch to the end. Then press any key.
+4. Record: `make live-demo-video`. Start the recorder (VirtualBox: **View → Recording**), press **Enter**,
+   and do not touch anything. On the last frame (`✓ All 5 steps done in N s`), stop the recorder, then
+   press any key: it prints how long the video took.
+5. **You should see**, in order: the data we used (8 s), then the board: the steps tick off one by one, the
+   alert appears, the log turns red for 4 s in the log act and then verifies again.
+6. Over a minute: `make live-demo-video PAUSE=1`. Well under: `make live-demo-video PAUSE=3`.
+
 ### Save the signed evidence (optional, any time the cluster runs)
 
 ```bash
@@ -257,6 +275,7 @@ A wrong value is safe: the demo refuses to start and lists the allowed values.
 | `PROVBIND_OFFLINE=1` | for a venue without internet: skips the Rekor check | `make live-demo PROVBIND_OFFLINE=1` |
 | `DEMO_CONF=FILE` | uses another settings file | `make live-demo DEMO_CONF=testbed/talk.conf` |
 | `DEMO_RUN=DIR` | another run folder; give the same one to `make live-demo-board` | `make live-demo DEMO_RUN=./run-demo2` |
+| `LOG_HOLD_S=N` | seconds the changed log stays on the board in the log act (default 6) | `make live-demo LOG_HOLD_S=10` |
 | `ACT=NAME` | with `make live-demo-act`: the act to repeat | `make live-demo-act ACT=attack` |
 
 ### 2.6 Ready-made versions
@@ -274,6 +293,7 @@ A wrong value is safe: the demo refuses to start and lists the allowed values.
 | A revoked key instead of an advisory | `make live-demo TRUST=key` |
 | A CVE that does not withdraw trust | `make live-demo ADVISORY_ID=CVE-2026-0001` |
 | A busy room: repeat until Ctrl+C | `while true; do make live-demo; sleep 15; done` |
+| A video of a minute or less, in one terminal | `make live-demo-video` (see *Instead: a one-minute video*) |
 
 ---
 

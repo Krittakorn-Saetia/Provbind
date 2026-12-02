@@ -2,6 +2,7 @@
 
     python -m eval.demo_board --run ./run-demo --follow       # live, beside scripts/live-demo.sh
     python -m eval.demo_board --run ./run-demo.<date-time>    # one frame: an earlier run as it ended
+    scripts/live-demo-video.sh                                # the one-minute video: --follow --until-pid
 
 One full screen, redrawn twice a second from the run folder:
 
@@ -14,9 +15,15 @@ One full screen, redrawn twice a second from the run folder:
 - LOG: the newest records of the hash-chained alert log, log/violations.jsonl, each with its hash and
   the hash before it. The board checks the chain itself, so a changed record shows at once.
 
-It fits the terminal: at 100 columns and 40 rows everything shows; on fewer rows the steps take one
-line each and then the alert is left out; from 180 columns it uses two columns. It only reads the
-run folder.
+From 180 columns the board uses two columns and adds two parts, for the one-minute video:
+
+- THE DATA WE USED: what PROVBIND was tested on and its result, and the two training sets, in three
+  lines (eval/demo_data.py has them in full).
+- ACTIVITY: the newest lines PROVBIND's services wrote, and Falco's alerts for the app, as on the
+  live log (eval/demo_log.py).
+
+It fits the terminal: at 100 columns and 40 rows everything but those two shows; on fewer rows the
+steps take one line each and then the alert is left out. It only reads the run folder.
 """
 from __future__ import annotations
 
@@ -25,21 +32,27 @@ import json
 import os
 import re
 import shutil
+import signal
 import sys
 import textwrap
 import time
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
 from alerts.log import ZERO, chain_hash
 from alerts.verify_log import verify_file
+from eval.demo_data import summary
 from eval.demo_view import COLOURS as CARD_COLOURS, RESET, Layers, card, clause_parts, title_of
 
-COLOURS = {**CARD_COLOURS, "ok": "\033[1;32m", "bad": "\033[1;91m", "run": "\033[1;93m", "title": "\033[1;96m",
-           "label": "\033[36m", "now": "\033[1;97m", "plain": ""}
+# the live log's sources (eval/demo_log.py), coloured the same on the board's ACTIVITY part
+SOURCE_COLOURS = {"control": "\033[36m", "verify": "\033[34m", "alerts": "\033[35m", "falco": "\033[2m"}
+COLOURS = {**CARD_COLOURS, **SOURCE_COLOURS, "ok": "\033[1;32m", "bad": "\033[1;91m", "run": "\033[1;93m",
+           "title": "\033[1;96m", "label": "\033[36m", "now": "\033[1;97m", "plain": ""}
 ANSI = re.compile(r"\033\[[0-9;?]*[A-Za-z]")
 STEPS_FILE = Path("logs") / "demo-steps.jsonl"
 WIDE = 180                                   # columns from which the board uses two columns
+ACTIVITY = ("control", "verify", "alerts", "trust", "falco")     # the live log's lines the ACTIVITY part shows
 
 SERVICES = (("controller", "controller.watch", "admission + envelope"),
             ("node", "node.run", "runtime verifier"),
@@ -51,6 +64,8 @@ CHECKS = (("v_sig", "signature"), ("v_B", "SBOM"), ("v_P", "provenance"), ("v_tr
 BAD_KEY_STATES = ("revoked", "disabled", "compromised")
 TRUST_REASONS = {"key": "signing key revoked", "comp": "component advisory", "builder": "builder denied",
                  "trans": "transparency record broken"}
+SHORT_CHECKS = {"Rekor log": "Rekor", "signer trusted": "signer", "manifest & config": "manifest+config"}
+SHORT_SERVICES = {"controller": "admission", "node": "runtime verifier", "alerts": "alerts", "trust": "trust loop"}
 
 
 # --- lines made of styled segments, so widths are counted without escape codes -----------------------
@@ -273,6 +288,7 @@ class State:
         log_path = self.run / "log" / "violations.jsonl"
         self.chain = verify_file(log_path) if self.log else None
         self.layers = files.layers
+        self.activity: list | None = None     # (time, source, style, text) lines from eval/demo_log.Log
 
     @property
     def live(self) -> bool:
@@ -311,11 +327,15 @@ def section(title: str, note: str = "") -> list:
     return [seg(f" {title}", "title")] + ([seg(f"  {note}", "dim")] if note else [])
 
 
-def what_we_have(s: State) -> list[list]:
+def what_we_have(s: State, width: int = 200) -> list[list]:
     rows = [section("WHAT WE HAVE")]
 
-    def row(label, *parts):
-        rows.append([seg(f" {label:<13}", "label"), *parts])
+    def row(label, *parts, short=None):
+        """One row; `short` builds the parts again in fewer characters, for a column narrower than the row."""
+        line = [seg(f" {label:<13}", "label"), *parts]
+        if short is not None and visible(line) > width:
+            line = [seg(f" {label:<13}", "label"), *short()]
+        rows.append(line)
 
     if not s.app:
         row("Signed image", seg("waiting for PROVBIND to see the app…", "dim"))
@@ -323,19 +343,24 @@ def what_we_have(s: State) -> list[list]:
         ref = s.app.get("ref") or (s.envelope.get("image") or {}).get("ref") or s.app.get("image_digest")
         row("Signed image", seg(short_ref(ref)), seg(f" · pod {s.app.get('pod')}", "dim"))
         checks = s.context.get("checks") or {}
-        parts = []
         items = [(checks[key], name) for key, name in CHECKS if checks.get(key) is not None]
         both = [checks.get(k) for k in ("v_M", "v_C") if checks.get(k) is not None]
         if both:
             items.append((all(both), "manifest & config"))
-        for i, (ok, name) in enumerate(items):
-            parts += ([seg("  ")] if i else []) + [mark(ok), seg(f" {name}")]
-        row("Evidence", *(parts or [seg("being checked…", "dim")]))
+
+        def evidence(gap="  ", names=None):
+            parts = []
+            for i, (ok, name) in enumerate(items):
+                parts += ([seg(gap)] if i else []) + [mark(ok), seg(f" {(names or {}).get(name, name)}")]
+            return parts or [seg("being checked…", "dim")]
+        row("Evidence", *evidence(), short=lambda: evidence(" ", SHORT_CHECKS))
         env = s.envelope
         if env:
-            row("Envelope", seg(f"{len(env.get('layers') or [])} layers · {len(env.get('files') or {}):,} files · "
-                                f"{len(env.get('packages') or {}):,} packages · {len(env.get('closure') or [])} programs "
-                                f"in the closure"), seg(f" · compiled in {compile_seconds(env):.1f} s", "dim"))
+            counts = (f"{len(env.get('layers') or [])} layers · {len(env.get('files') or {}):,} files · "
+                      f"{len(env.get('packages') or {}):,} packages · {len(env.get('closure') or [])} programs")
+            took = f" · compiled in {compile_seconds(env):.1f} s"
+            row("Envelope", seg(counts + " in the closure"), seg(took, "dim"),
+                short=lambda: [seg(counts), seg(took, "dim")])
             image = env.get("image") or {}
             who = [f"builder {short_builder(image['builder_id'])}" if image.get("builder_id") else "",
                    f"commit {str(image['source_commit'])[:8]}" if image.get("source_commit") else "",
@@ -347,11 +372,13 @@ def what_we_have(s: State) -> list[list]:
         else:
             row("Envelope", seg("being compiled…", "dim"))
     if s.services:
-        parts = []
-        for name, _, label in SERVICES:
-            if name in s.services:
-                parts += ([seg("   ")] if parts else []) + [mark(s.services[name]), seg(f" {label}")]
-        row("PROVBIND", *parts)
+        def running(gap, labels):
+            parts = []
+            for name, _, label in SERVICES:
+                if name in s.services:
+                    parts += ([seg(gap)] if parts else []) + [mark(s.services[name]), seg(f" {labels.get(name, label)}")]
+            return parts
+        row("PROVBIND", *running("   ", {}), short=lambda: running("  ", SHORT_SERVICES))
     else:
         row("PROVBIND", seg("not started (make live-demo starts it)", "dim"))
     policy = {"opt": "rate-limited policies", "orig": "unfiltered policies"}.get(s.settings.get("POLICY_SET", ""), "")
@@ -609,6 +636,44 @@ def clock(value) -> str:
     return datetime.fromtimestamp(t).strftime("%H:%M:%S") if t else "--:--:--"
 
 
+# --- the data we used and the services' activity (two columns only) -------------------------------------
+def data_part(width: int) -> list[list]:
+    """THE DATA WE USED in three lines, from the files eval/demo_data.py reads; empty without them."""
+    d = summary()
+    rows = [section("THE DATA WE USED", "from files in the repository · make live-demo-data shows them in full")]
+
+    def row(label, *parts, short=None):
+        line = [seg(f" {label:<13}", "label"), *parts]
+        rows.append(line if short is None or visible(line) <= width else [seg(f" {label:<13}", "label"), *short])
+    if d.get("runs"):
+        per = f" × {d['per_scenario']} runs" if d.get("per_scenario") else ""
+        head = f"{d['scenarios']} scenarios{per} = {d['runs']} runs (D4): "
+        row("Tested on", seg(head + f"{d['attack_runs']} runtime attacks, {d['trust_runs']} trust problems, "
+                                    f"{d['benign_runs']} benign"),
+            short=[seg(head + f"{d['attack_runs']} attack, {d['trust_runs']} trust, {d['benign_runs']} benign")])
+        row("Result", seg(f"caught {d['caught']} of {d['bad_runs']}", "ok" if d["caught"] else "bad"),
+            seg(" attack and trust runs · "),
+            seg(f"flagged {d['flagged']} of {d['benign_runs']}", "ok" if not d["flagged"] else "bad"),
+            seg(f" benign · F1 {d['f1']:.2f}"))
+    ml = ([f"ML-A: {d['images']} images, {d['image_features']} features (D1)"] if d.get("images") else []) + \
+         ([f"ML-B: {d['windows']} windows, {d['window_features']} features (D2)"] if d.get("windows") else [])
+    if ml:
+        row("ML data", seg(" · ".join(ml)))
+    return rows if len(rows) > 1 else []
+
+
+def activity_part(s: State, rows: int) -> list:
+    """ACTIVITY: the newest lines of PROVBIND's services, and Falco's alerts for the app, one line each."""
+    out = [section("ACTIVITY", "what PROVBIND's services write (logs/), and Falco's alerts for the app")]
+    lines = [e for e in s.activity or [] if e[1] in ACTIVITY]
+    if not lines:
+        return out + [[seg(" nothing yet: the services start with make live-demo", "dim")]]
+    for when, source, style, text in lines[-max(rows, 1):]:
+        out.append([seg(f" {when}  ", "dim"), seg(f"{source:<8}", source if source in COLOURS else "dim"),
+                    seg(text, "bad" if style == "bad" else "trust" if source == "trust" else "plain")])
+    return out
+
+
 # --- the whole board -------------------------------------------------------------------------------------
 def header(s: State, width: int) -> list:
     if not s.exists:
@@ -647,11 +712,20 @@ def render(s: State, width: int = 100, height: int = 40, colour: bool = False) -
     if width >= WIDE:
         left_w = (width - 3) * 52 // 100
         right_w = width - 3 - left_w
-        left = what_we_have(s) + [blank] + steps_part(s, left_w, True)
+        data = data_part(left_w)
+        have = (data + [blank] if data else []) + what_we_have(s, left_w)
+        left = have + [blank] + steps_part(s, left_w, True)
         if len(top) + len(left) > height:                        # a short terminal: one line per step
-            left = what_we_have(s) + [blank] + steps_part(s, left_w, False)
+            left = have + [blank] + steps_part(s, left_w, False)
+        if len(top) + len(left) > height:                        # shorter still: without the data
+            left = what_we_have(s, left_w) + [blank] + steps_part(s, left_w, False)
         alert = alert_part(s, right_w, colour, 6)
-        right = alert + [blank] + log_part(s, max(height - len(top) - len(alert) - 3, 3))
+        room = height - len(top) - len(alert) - 1                # rows for the log, and the activity under it
+        if s.activity is not None and room >= 14:
+            log = log_part(s, min(max(len(s.log), 3), room - 9))   # leaves the activity 5 lines or more
+            right = alert + [blank] + log + [blank] + activity_part(s, room - len(log) - 2)
+        else:
+            right = alert + [blank] + log_part(s, max(room - 2, 3))
         lines = [show(item, width, colour) for item in top]
         bar = paint([seg("│", "dim")], colour)
         for i in range(max(len(left), len(right))):
@@ -659,7 +733,7 @@ def render(s: State, width: int = 100, height: int = 40, colour: bool = False) -
             r_part = show(right[i], right_w, colour) if i < len(right) else ""
             lines.append(f"{l_part} {bar} {r_part}".rstrip())
         return clip(lines, width, height)
-    have = what_we_have(s)
+    have = what_we_have(s, width)
     for two_lines, with_alert in ((True, True), (False, True), (False, False)):
         steps = steps_part(s, width, two_lines)
         alert = alert_part(s, width, colour, 4) if with_alert else []
@@ -681,21 +755,52 @@ def clip(lines: list[str], width: int, height: int) -> list[str]:
     return out
 
 
-def follow(run: Path, colour: bool, interval: float = 0.5, pod_prefix: str | None = None) -> None:
-    files, inode, previous = None, None, None
-    out = sys.stdout
+def alive(pid: int, proc: Path = Path("/proc")) -> bool:
+    """Is process pid still running? One that ended but that its parent has not reaped yet is not."""
+    try:
+        stat = (proc / str(pid) / "stat").read_text()
+    except OSError:
+        if proc.is_dir():
+            return False
+        try:                                                # no /proc: ask the kernel
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        return True
+    return stat.rpartition(")")[2].split()[:1] not in (["Z"], ["X"])
+
+
+def follow(run: Path, colour: bool, interval: float = 0.5, pod_prefix: str | None = None,
+           until_pid: int | None = None, hold: float = 2.0, out=None) -> bool:
+    """Redraw the board until Ctrl+C or, with until_pid, until hold seconds after that process ended.
+    True when it stopped because the process ended: the last frame then stays on the screen, and the
+    cursor stays hidden for the caller to show again (scripts/live-demo-video.sh, after the recording)."""
+    from eval.demo_log import Log                       # here: eval.demo_log imports this module
+    out = out or sys.stdout
+    files, inode, previous, feed, gone, ended = None, None, None, None, None, False
+    activity: deque = deque(maxlen=200)
     if colour:
         out.write("\033[?25l\033[2J")                       # hide the cursor, clear the screen
     try:
         while True:
+            last = gone is not None and time.monotonic() - gone >= hold
             try:
                 ino = os.stat(run).st_ino
             except OSError:
                 ino = None
             if files is None or ino != inode:               # a new run folder: forget the old one's files
-                files, inode = Files(run), ino
+                files, inode, feed = Files(run), ino, None
+                activity.clear()
             width, height = shutil.get_terminal_size((100, 40))
-            frame = render(State(run, files, pod_prefix=pod_prefix), width, height, colour)
+            state = State(run, files, pod_prefix=pod_prefix)
+            if state.exists:
+                if feed is None:
+                    feed = Log(run, str(state.settings.get("NAMESPACE") or "demo"), state.prefix)
+                activity.extend(e for e in feed.poll() if e[1] in ACTIVITY)
+            state.activity = list(activity)
+            frame = render(state, width, height, colour)
             if frame != previous:
                 if colour:
                     out.write("\033[H" + "\n".join(f"{line}\033[K" for line in frame) + "\033[J")
@@ -703,9 +808,14 @@ def follow(run: Path, colour: bool, interval: float = 0.5, pod_prefix: str | Non
                     out.write("\n".join(frame) + "\n\n")
                 out.flush()
                 previous = frame
+            if last:
+                ended = True
+                return True
+            if until_pid is not None and gone is None and not alive(until_pid):
+                gone = time.monotonic()
             time.sleep(interval)
     finally:
-        if colour:
+        if colour and not ended:
             out.write("\033[?25h\n")
             out.flush()
 
@@ -716,6 +826,11 @@ def main(argv=None) -> int:
     ap.add_argument("--run", default=os.environ.get("PROVBIND_RUN", "./run-demo"),
                     help="run folder to show (default $PROVBIND_RUN or ./run-demo)")
     ap.add_argument("--follow", action="store_true", help="redraw twice a second (the live board)")
+    ap.add_argument("--until-pid", type=int, metavar="PID",
+                    help="with --follow: stop HOLD seconds after process PID ends, leaving the last frame on the "
+                         "screen and the cursor hidden (scripts/live-demo-video.sh shows it again)")
+    ap.add_argument("--hold", type=float, default=2.0, metavar="HOLD",
+                    help="seconds to keep following after PID ends (default 2)")
     ap.add_argument("--pod-prefix", help="the app's pods (default: the run's DEPLOY setting, else demo-app)")
     ap.add_argument("--width", type=int, help="columns (default: the terminal's)")
     ap.add_argument("--height", type=int, help="rows (default: the terminal's)")
@@ -724,11 +839,16 @@ def main(argv=None) -> int:
     colour = sys.stdout.isatty() and not args.no_color
     run = Path(args.run)
     if args.follow:
-        follow(run, colour, pod_prefix=args.pod_prefix)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))    # stop as on Ctrl+C: the cursor comes back
+        follow(run, colour, pod_prefix=args.pod_prefix, until_pid=args.until_pid, hold=args.hold)
         return 0
     size = shutil.get_terminal_size((100, 40))
-    for line in render(State(run, Files(run), pod_prefix=args.pod_prefix), args.width or size.columns,
-                       args.height or size.lines, colour):
+    state = State(run, Files(run), pod_prefix=args.pod_prefix)
+    if state.exists:
+        from eval.demo_log import Log
+        state.activity = [e for e in Log(run, str(state.settings.get("NAMESPACE") or "demo"), state.prefix).poll()
+                          if e[1] in ACTIVITY]
+    for line in render(state, args.width or size.columns, args.height or size.lines, colour):
         print(line)
     return 0
 

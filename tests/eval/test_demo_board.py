@@ -238,9 +238,123 @@ def test_a_short_terminal_gets_one_line_per_step_then_loses_the_alert_card(tmp_p
 
 def test_a_wide_terminal_shows_two_columns(tmp_path):
     out = board(*make_run(tmp_path), width=200, height=40)
-    row = next(line for line in out if "WHAT WE HAVE" in line)
+    row = next(line for line in out if "THE DATA WE USED" in line)
     assert "│" in row and "ALERT · step 4, attack" in row
+    assert any("WHAT WE HAVE" in line and "│" in line for line in out)
     assert any("Trust" in line and "k=" in line for line in out)                # the log beside what we have
+
+
+def test_two_columns_add_the_data_we_used_from_the_repository(tmp_path):
+    run, proc = make_run(tmp_path)
+    out = text(board(run, proc, width=200, height=50))
+    assert "Tested on    19 scenarios × 5 runs = 95 runs (D4): 40 runtime attacks, 25 trust problems, 30 benign" in out
+    assert "Result       caught 50 of 65 attack and trust runs · flagged 0 of 30 benign · F1 0.87" in out
+    assert "ML data      ML-A: 22 images, 46 features (D1) · ML-B: 514 windows, 20 features (D2)" in out
+    assert "19 scenarios × 5 runs = 95 runs (D4): 40 attack, 25 trust, 30 benign" in text(board(run, proc, width=180))
+    assert "THE DATA WE USED" not in text(board(run, proc, width=179))           # one column: no room
+
+
+def test_a_narrow_column_gets_the_short_rows_instead_of_cut_ones(tmp_path):
+    out = board(*make_run(tmp_path), width=180, height=50)
+    left = {part.split()[0]: part for part in (line.split("│")[0] for line in out if "│" in line) if part.split()}
+    assert "✓ signature ✓ SBOM ✓ provenance ✓ Rekor ✓ signer ✓ manifest+config" in left["Evidence"]
+    assert "9 layers · 5,695 files · 109 packages · 41 programs · compiled in 4.4 s" in left["Envelope"]
+    assert "✓ admission  ✓ runtime verifier  ✓ alerts  ✓ trust loop" in left["PROVBIND"]
+    assert not any("…" in left[k] for k in ("Evidence", "Envelope", "PROVBIND"))
+    full = text(board(*make_run(tmp_path / "wide"), width=200, height=50))       # room enough: the long rows
+    assert "41 programs in the closure" in full and "✓ alerts + attribution" in full
+
+
+def activity_of(run):
+    from eval.demo_log import Log
+    return [e for e in Log(run).poll() if e[1] in db.ACTIVITY]
+
+
+def test_two_columns_show_the_services_activity_under_the_log(tmp_path):
+    from tests.eval.test_demo_log import write_service_logs
+    run, proc = make_run(tmp_path)
+    write_service_logs(run)
+    state = db.State(run, db.Files(run), now=at("00:59.0"), proc=proc)
+    state.activity = activity_of(run)
+    out = db.render(state, 200, 50, False)
+    title = next(i for i, line in enumerate(out) if "ACTIVITY" in line)
+    assert title > next(i for i, line in enumerate(out) if "LOG  6 records" in line)
+    shown = text(line.split("│", 1)[-1] for line in out[title:])               # the right column
+    assert "control watching pods in namespace demo" in shown
+    assert "control ERROR: compiler exit 1: boom" in shown
+    assert "verify  monitoring demo; run folder run-demo; 1 bindings" in shown
+    assert "trust   WARNING: alr-3 trust withdrawn for 616161616161" in shown
+    assert "falco   Terminal shell in container (Notice) · pod demo-app-7d9f8c6b5-x2k4q" in shown
+    assert "STEP" not in shown and "LOG k=" not in shown                        # the board shows those itself
+    assert sum("k=" in line.split("│", 1)[-1] for line in out) == 6             # every record still shows
+    assert len(out) <= 50 and all(len(line) <= 200 for line in out)
+    state.activity = []
+    assert "nothing yet" in text(db.render(state, 200, 50, False))
+    narrow = db.State(run, db.Files(run), now=at("00:59.0"), proc=proc)
+    narrow.activity = activity_of(run)
+    assert "ACTIVITY" not in text(db.render(narrow, 100, 46, False))           # one column: no room
+
+
+def test_main_prints_one_frame_of_an_earlier_run_with_its_activity(tmp_path, capsys):
+    from tests.eval.test_demo_log import write_service_logs
+    run, _ = make_run(tmp_path)
+    write_service_logs(run)
+    assert db.main(["--run", str(run), "--width", "200", "--height", "50", "--no-color"]) == 0
+    out = capsys.readouterr().out
+    assert "ACTIVITY" in out and "control watching pods in namespace demo" in out
+
+
+def test_a_process_that_ended_is_not_alive_even_before_it_is_reaped(tmp_path):
+    proc = tmp_path / "proc"
+    for pid, stat in ((101, "101 (python3) S 1 101"), (102, "102 (sleep) Z 1 102"), (103, "103 (a) b) R 1 103")):
+        (proc / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "stat").write_text(stat)
+    assert db.alive(101, proc) and db.alive(103, proc)
+    assert not db.alive(102, proc) and not db.alive(104, proc)
+    assert db.alive(os.getpid())
+
+
+def test_follow_until_the_demo_ends_keeps_the_last_frame_and_the_hidden_cursor(tmp_path):
+    import io
+    import subprocess
+    run, _ = make_run(tmp_path)
+    demo = subprocess.Popen(["sleep", "0.3"])
+    out = io.StringIO()
+    try:
+        assert db.follow(run, True, interval=0.05, until_pid=demo.pid, hold=0.2, out=out) is True
+    finally:
+        demo.wait()
+    drawn = out.getvalue()
+    assert drawn.startswith("\033[?25l\033[2J") and "All 5 steps done" in drawn
+    assert not drawn.endswith("\033[?25h\n")                                   # the frame stays, the cursor hidden
+
+
+def test_follow_shows_the_cursor_again_when_stopped(tmp_path, monkeypatch):
+    import io
+    run, _ = make_run(tmp_path)
+    out = io.StringIO()
+
+    def interrupt(_):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(db.time, "sleep", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        db.follow(run, True, out=out)
+    assert out.getvalue().endswith("\033[?25h\n")
+
+
+def test_sigterm_stops_the_live_board_cleanly(tmp_path):
+    import subprocess
+    import sys
+    import time
+    run, _ = make_run(tmp_path)
+    board_proc = subprocess.Popen([sys.executable, "-m", "eval.demo_board", "--run", str(run), "--follow"],
+                                  cwd=Path(__file__).resolve().parents[2], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE)
+    time.sleep(1.5)
+    board_proc.terminate()
+    out, err = board_proc.communicate(timeout=10)
+    assert board_proc.returncode == 0, err.decode()                            # not killed by the signal
+    assert b"PROVBIND" in out
 
 
 @pytest.mark.parametrize("colour", [False, True])

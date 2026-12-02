@@ -16,8 +16,11 @@
 #     python3 -m eval.demo_board --run ./run-demo --follow         (make live-demo-board: what we have,
 #                                                                   the steps and the log)
 #     python3 -m eval.demo_view --run ./run-demo --follow          (make live-demo-view: alert cards)
+# For a video of a minute or less, scripts/live-demo-video.sh (make live-demo-video) runs this script
+# and the screens in one terminal.
 # Runs on the demo PC (kind, Tetragon, the local registry). AUTO=1 skips every pause; DRY_RUN=1 prints
-# the commands instead of running them (no cluster needed).
+# the commands instead of running them (no cluster needed); LOG_HOLD_S=N holds the changed log on the
+# board for N s in the log act (default 6).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -68,6 +71,7 @@ for k in "${!GIVEN[@]}"; do printf -v "$k" '%s' "${GIVEN[$k]}"; FROM[$k]="comman
 : "${EGRESS:=testbed/egress.json}"
 : "${AUTO:=0}"
 : "${DRY_RUN:=0}"
+: "${LOG_HOLD_S:=6}"                    # the log act, with the board open: seconds the changed log stays
 ACTS=$(tr -s '[:space:]' ' ' <<< "$ACTS" | sed 's/^ //; s/ $//')
 export PROVBIND_RUN NAMESPACE DEPLOY PROVBIND_REGISTRY
 export POD_PREFIX=$DEPLOY
@@ -91,6 +95,7 @@ validate() {               # stop before anything runs when a setting has a valu
   case "$FRESH" in 0|1) ;; *) bad+=("FRESH=$FRESH: use 0 or 1") ;; esac
   case "$REDEPLOY" in 0|1) ;; *) bad+=("REDEPLOY=$REDEPLOY: use 0 or 1") ;; esac
   case "$WAIT_S" in ''|*[!0-9]*) bad+=("WAIT_S=$WAIT_S: use a whole number of seconds") ;; esac
+  case "$LOG_HOLD_S" in ''|*[!0-9]*) bad+=("LOG_HOLD_S=$LOG_HOLD_S: use a whole number of seconds") ;; esac
   case "$KEEP_RUNS" in ''|*[!0-9]*) bad+=("KEEP_RUNS=$KEEP_RUNS: use a whole number") ;; esac
   case "$FALCO" in auto|off) ;; *) bad+=("FALCO=$FALCO: use auto or off") ;; esac
   case "$NEO4J" in on|off) ;; *) bad+=("NEO4J=$NEO4J: use off or on") ;; esac
@@ -615,8 +620,7 @@ act_log() {
   restore_log
 }
 
-LOG_HOLD_S=6
-hold_broken_log() {        # with the board open: show the broken record for a few seconds before the restore
+hold_broken_log() {        # with the board open: show the broken record for LOG_HOLD_S s before the restore
   [ "$AUTO" != 1 ] && pgrep -f 'eval[.]demo_board' >/dev/null 2>&1 || return 0
   tell "${D}(the broken log stays on the board for $LOG_HOLD_S s, then the original is back)${N}"
   sleep_s "$LOG_HOLD_S"

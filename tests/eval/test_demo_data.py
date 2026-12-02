@@ -96,3 +96,49 @@ def test_step_mode_waits_for_enter_between_pages(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "")
     assert dd.main(["--step", "--no-color", "--width", "100", "--run", str(tmp_path)]) == 0
     assert len(asked) == 3 and "page 2 of 4, images" in asked[0]
+
+
+def test_summary_gives_the_board_the_results_and_the_training_sets(tmp_path):
+    d = dd.summary()
+    assert (d["scenarios"], d["runs"], d["per_scenario"]) == (19, 95, 5)
+    assert (d["attack_runs"], d["trust_runs"], d["benign_runs"], d["bad_runs"]) == (40, 25, 30, 65)
+    assert (d["caught"], d["flagged"]) == (50, 0) and round(d["f1"], 2) == 0.87
+    assert (d["images"], d["image_features"], d["windows"], d["window_features"]) == (22, 46, 514, 20)
+    assert dd.summary(tmp_path / "none.csv", tmp_path / "none.jsonl", tmp_path / "none") == {}
+
+
+def right_column(lines):
+    """The text beside the scenarios, with wrapped lines read as one."""
+    return " ".join(" ".join(line.split("│", 1)[1] for line in lines if "│" in line).split())
+
+
+def test_the_video_page_puts_the_four_datasets_on_one_screen(tmp_path):
+    run, _ = make_run(tmp_path)
+    env = run / "envelopes" / f"{'61' * 32}.json"
+    doc = json.loads(env.read_text())
+    doc["packages"] = {"pkg:pypi/requests@2.32.3": {"depth": 1}, "pkg:pypi/requestz-helper@0.1.0": {"depth": 2}}
+    env.write_text(json.dumps(doc))
+    for colour in (False, True):
+        out = dd.video_page(200, colour, run)
+        assert len(out) <= 42 and all(dd.vlen(line) <= 200 for line in out), colour
+    out = dd.video_page(200, False, run)
+    first = next(line for line in out if "1  THE EVALUATION SCENARIOS" in line)
+    assert "│ 2  ML-A'S CAPABILITY CORPUS (dataset D1): 22 images" in first          # side by side
+    assert "5 of 5 caught" in text(out)
+    beside = right_column(out)
+    assert "localhost:5001/demo-app DAC_OVERRIDE ← our demo app" in beside
+    assert "none (11 images): busybox:1.36, curlimages/curl:8.10.1" in beside
+    assert "3 ML-B'S BENIGN WINDOWS (dataset D2): 514 windows of the demo image" in beside
+    assert "261 to train · 113 to set the threshold · 140 held out" in beside
+    assert "9 layers · 5,695 files · 2 packages in the SBOM · 41 programs" in beside
+    assert "requestz-helper 0.1.0 (depth 2): our harmless stand-in for a compromised dependency" in beside
+    narrow = dd.video_page(120, False, run)                                       # too narrow: one under the other
+    assert all(len(line) <= 120 for line in narrow) and "│" not in text(narrow)
+    assert text(narrow).index("1  THE EVALUATION") < text(narrow).index("2  ML-A'S")
+    assert "no envelope yet: run make live-demo once first" in text(dd.video_page(200, False, tmp_path / "none"))
+
+
+def test_main_video_prints_the_one_screen(tmp_path, capsys):
+    assert dd.main(["--video", "--no-color", "--width", "200", "--run", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "the data we used" in out and "─" * 200 in out and "4  THE DEMO IMAGE" in out

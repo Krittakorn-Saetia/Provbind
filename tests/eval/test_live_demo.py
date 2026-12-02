@@ -567,3 +567,10 @@ def test_the_captions_on_the_board_are_the_presenters(tmp_path):
         assert c.stdout.strip() in r.stdout, act                           # the same line the presenter sees
     c = source_and_run(tmp_path, "caption trust; caption envelope", TRUST="key", REDEPLOY="1")
     assert "the key that signed the image is revoked" in c.stdout and "deployed by its digest" in c.stdout
+
+
+def test_the_log_hold_can_be_given_and_must_be_a_whole_number(tmp_path):
+    assert "hold=6" in source_and_run(tmp_path, 'echo "hold=$LOG_HOLD_S"').stdout
+    assert "hold=4" in source_and_run(tmp_path, 'echo "hold=$LOG_HOLD_S"', LOG_HOLD_S="4").stdout
+    r = source_and_run(tmp_path, "validate", LOG_HOLD_S="soon")
+    assert r.returncode == 2 and "LOG_HOLD_S=soon: use a whole number of seconds" in r.stderr

@@ -105,6 +105,9 @@ package. Our pipeline built and signed it: 8 layers, 5,695 files, 109 packages.
   the log act.
 - **Alert screen:** `make live-demo-view` (`eval/demo_view.py`). It shows one card per alert as it
   arrives, and a dim line for each Low record.
+- **One-minute video:** `make live-demo-video` (`scripts/live-demo-video.sh`) runs it all in one
+  full-screen terminal for a recording: the data on one screen while PROVBIND restarts, then the board,
+  which from 180 columns adds the data in three lines and the services' activity, until the last step.
 
 **What one `make live-demo` does before the acts**
 1. Stops the previous run's services.

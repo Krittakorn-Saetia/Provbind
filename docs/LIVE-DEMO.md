@@ -15,6 +15,9 @@ The audience watches one screen while you run the demo in another. Show them thr
 
 The older alert screen (`make live-demo-view`) shows only the alert cards.
 
+For a **video of a minute or less**, `make live-demo-video` shows all three in one full-screen terminal on
+the VM, by itself, in about 50 s: Section 1, *A one-minute video, recorded on the VM*.
+
 The one-page version, with every setting and the steps from start to finish, is
 `docs/LIVE-DEMO-CHEATSHEET.md`. The briefing (the project, the demo in technical detail, the comparison,
 what is left out and likely questions) is `docs/LIVE-DEMO-BRIEFING.md`.
@@ -79,6 +82,8 @@ Nothing needs undoing between runs: the advisory, the key state and the log edit
 | STEPS | each act, ✓ done, ▶ running, · next or ✗ failed, with its caption and, under it, its result: the compile time, the alerts it raised, the trust delay | `logs/demo-steps.jsonl`, written by `make live-demo` |
 | ALERT | the most severe alert of the latest step that raised one, as a card: what happened, the layer and package, the process | `alerts.jsonl` |
 | LOG | the newest records of the hash-chained log: k, time, the record's hash ← the hash before it, the alert; and whether the chain verifies | `log/violations.jsonl`, checked by the board itself |
+| THE DATA WE USED (from 180 columns) | what PROVBIND was tested on and its result (19 scenarios, 95 runs; 50 of 65 attack and trust runs caught, 0 of 30 benign flagged, F1 0.87) and the two training sets, in three lines | the files the data screen reads |
+| ACTIVITY (from 180 columns) | the newest lines of PROVBIND's services, and Falco's alerts for the app, as on the live log | `logs/*.log`, `falco.jsonl` |
 
 The line under the title says what is happening now: the running step and how long it has run, or
 `All N steps done in N s`. The header says `LIVE` while PROVBIND's services run.
@@ -87,8 +92,9 @@ In the log act the board shows `✗ BROKEN at record k=…` and that record in r
 hash of its record now. While the board is open, the script keeps the changed log for 6 s before it
 restores it, so the audience can read it; then the chain verifies again.
 
-Size: 100 columns and 40 rows show everything. On fewer rows each step takes one line, then the alert
-card is left out; from 180 columns the board uses two columns. The board only reads the run folder.
+Size: 100 columns and 40 rows show everything but THE DATA WE USED and ACTIVITY. On fewer rows each step
+takes one line, then the alert card is left out. From 180 columns the board uses two columns and adds those
+two parts. The board only reads the run folder.
 
 What it looks like, drawn from a sample run folder (made-up values, not a recorded run):
 `docs/figures/live-demo/board-preview-step3.png` (step 3 running) and
@@ -128,6 +134,76 @@ screen started show none. The alert engine's own line per alert is left out, bec
 same alert with its hash. `python3 -m eval.demo_log --run run-demo.<date-time>` prints an earlier run's
 log and stops. What a run's log looks like, drawn from a sample run folder (made-up values):
 `docs/figures/live-demo/log-preview.png`.
+
+### A one-minute video, recorded on the VM
+
+`make live-demo-video` runs the whole demo in one full-screen terminal, by itself, in about 50 s. You
+record the VM's screen while it runs.
+
+| Time | On the screen | Behind it |
+|---|---|---|
+| 0–8 s | **The data we used**, on one screen: the 19 scenarios with PROVBIND's result for each; beside them, ML-A's 22 images, ML-B's 514 windows and the demo image's SBOM | PROVBIND restarts on a fresh run folder |
+| 8 s to the end | **The board**, live: the data in three lines, what we have, the steps as they run, the newest alert, the hash-chained log, and the services' activity with Falco's alerts | the five acts, 2 s apart; in the log act the changed log stays on the board for 4 s |
+| the end | the last frame, `✓ All 5 steps done in N s`, until you press a key | the demo has ended; PROVBIND's services keep running |
+
+What it looks like, drawn from a sample run folder (made-up values, not a recorded run):
+`docs/figures/live-demo/video-data-preview.png` and `docs/figures/live-demo/video-board-preview.png`.
+
+**Once:**
+1. Set the VM's screen to 1920 × 1080 (Ubuntu: Settings → Displays). If you record with VirtualBox, check
+   that its frame size is the same (the VM's Settings → Display → Recording).
+2. Open one terminal: `cd ~/Provbind && source .venv/bin/activate`. Make it full screen with **F11**.
+3. Run `make live-demo-video-check`. It needs a terminal of 180 columns by 45 rows or more, so that the
+   board has two columns. Make the font as large as you can while it still says ✓ (**Ctrl and +**,
+   **Ctrl and -**): larger text reads better in a video. It then runs `make live-demo-check`.
+4. Practise once: `make live-demo-video`, press Enter, and watch it to the end. The first run after the VM
+   starts may restart the app (about 20 s more, once); the practice run keeps that out of the video.
+
+**Each recording:**
+1. `make live-demo-video`. It prints the terminal's size and asks you to start the recorder.
+2. Start the recorder, then press **Enter**. The screen clears and the video runs by itself.
+3. On the last frame, stop the recorder, then press any key. The terminal then says how long it took:
+   `video: N s from the data screen to the last frame`.
+4. Cut the first and last second (the prompt, and the wait for your key) in any video editor, and check
+   that the video is under a minute.
+
+**The recorder**, one of these:
+- **VirtualBox**, the simplest: in the VM's window, **View → Recording** starts it, and the same item stops
+  it. It records only the VM's screen, to a `.webm` file in the VM's folder.
+- **On the host**, if you also want your voice: OBS Studio (Window Capture of the VirtualBox window), the
+  Windows Game Bar (**Win+Alt+R** records the window in front), or macOS (**Cmd+Shift+5**).
+- **Ubuntu's own recorder** (**Ctrl+Shift+Alt+R**): it may stop by itself after 30 s, and inside a VM it
+  can drop frames, so use it only if neither of the above is possible.
+
+To cut the recording and turn it into an MP4 where `ffmpeg` is installed:
+`ffmpeg -ss 1.5 -i recording.webm -t 55 -c:v libx264 -crf 18 -pix_fmt yuv420p provbind-demo.mp4` starts
+1.5 s in and keeps 55 s.
+
+**Settings.** The video runs the demo with `FRESH=1`, `PAUSE=2` and `LOG_HOLD_S=4`; every other setting
+comes from `testbed/live-demo.conf`, and any can be given: `make live-demo-video ATTACK=overwrite`.
+
+| Setting | Default | What it changes |
+|---|---|---|
+| `PAUSE` | `2` | seconds between acts. If the video ends well under a minute, `PAUSE=3` gives the audience more time to read; over a minute, `PAUSE=1` |
+| `LOG_HOLD_S` | `4` | seconds the changed log stays on the board in the log act |
+| `DATA_S` | `8` | seconds the data screen stays at least; it stays until the new run folder lists its steps |
+| `HOLD_S` | `2` | seconds the board keeps following after the last step |
+| `ACTS` | from the settings file | over a minute: leave one act out, e.g. `ACTS="envelope trust attack log"` |
+
+The presenter terminal's output, which the video does not show, goes to `run-demo.video.log`. If the demo
+stops early, the video says so and prints the end of that file; Ctrl+C stops the video and the demo.
+
+**What to point at**, if you speak over it (the line under the board's title already says what each step
+does, so the video also works without sound):
+
+| On the screen | Point at |
+|---|---|
+| The data | 95 runs over 19 scenarios; 50 of the 65 attack and trust runs caught, none of the 30 benign runs flagged |
+| envelope | verified, and the envelope compiled in seconds with no training |
+| shell | an operator's shell: logged as Low, no alert; Falco alerts |
+| trust | the advisory for requestz-helper: trust withdrawn in under 2 s, while the pod still behaves as signed |
+| attack | the payload runs: CRITICAL, with the layer and package it comes from; Falco names neither |
+| log | one character changed: the chain breaks at that record, in red |
 
 ### If the venue has no internet
 
@@ -199,6 +275,7 @@ These are given on the command line only:
 | `PROVBIND_OFFLINE=1` | checks signatures without the public Rekor log (Section 1) |
 | `DEMO_CONF=FILE` | reads another settings file, so you can keep variants: `cp testbed/live-demo.conf testbed/talk.conf`, edit it, then `make live-demo DEMO_CONF=testbed/talk.conf` |
 | `DEMO_RUN=DIR` | another run folder (default `./run-demo`); give the same one to `make live-demo-board` or `make live-demo-view` |
+| `LOG_HOLD_S=N` | seconds the changed log stays on the board in the log act (default 6; the video uses 4) |
 
 A setting with a value the demo cannot use stops the run before anything starts, with a message naming
 the setting and its allowed values.
@@ -343,7 +420,8 @@ recorded timing instead, twice as fast.
 The board shows how an earlier run ended, with its steps, its log and what it had:
 `python3 -m eval.demo_board --run run-demo.<date-time>`. Its header says the services have stopped.
 
-As a last resort, record a rehearsal's screen (OBS, or `asciinema rec`) and keep the video on the laptop.
+As a last resort, keep a video of a rehearsal on the laptop: `make live-demo-video` records well
+(Section 1, *A one-minute video*).
 
 ## 7. After the talk
 
@@ -377,8 +455,9 @@ the restart by itself.
 |---|---|
 | `testbed/live-demo.conf` | The settings, with a comment on each |
 | `scripts/live-demo.sh` | `run` (the default), `act NAME`, `check`, `setup`, `settings`, `reset`, `stop`, `diagnose`, `help`. `AUTO=1` skips every pause; `DRY_RUN=1` prints the commands without a cluster |
-| `eval/demo_board.py` | The audience board: what we have, the steps, the newest alert and the log; `--follow` redraws it twice a second and starts over when the run folder is replaced |
-| `eval/demo_data.py` | The data screen: the scenarios, the ML-A and ML-B datasets and the demo image's SBOM, one page each (`--step`) |
+| `scripts/live-demo-video.sh` | The one-minute video (`make live-demo-video`): the data screen while PROVBIND restarts, then the board until the demo ends. The demo runs in the background with a terminal of its own, so `kubectl exec -it` works for Falco's shell rule; `check` measures the terminal |
+| `eval/demo_board.py` | The audience board: what we have, the steps, the newest alert and the log, and from 180 columns the data and the services' activity; `--follow` redraws it twice a second and starts over when the run folder is replaced; `--until-pid` stops it after the demo ends |
+| `eval/demo_data.py` | The data screen: the scenarios, the ML-A and ML-B datasets and the demo image's SBOM, one page each (`--step`), or all four on one screen (`--video`) |
 | `eval/demo_log.py` | The live log: the steps, the services' lines, every alert-log record with its hash, and the log check; `--follow` keeps it scrolling |
 | `eval/demo_view.py` | The alert screen: `--follow` live (it starts over when the run folder is replaced), `--replay FILE` for plan B |
 | `run-demo/logs/demo-steps.jsonl` | The script's record of its steps for the board: the plan, then the start and end of each act, with the number of alerts written so far |
