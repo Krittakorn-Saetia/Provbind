@@ -54,6 +54,17 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
 4. You should not see a line starting with `!`. If you do, see the problems table below.
 5. Put terminal 2 (the board) on the projector and keep terminal 1 on your laptop screen.
 
+### Step 4a: the data we used (terminal 2, before the demo)
+1. In terminal 2 (the board), press **Ctrl+C**, then type:
+   ```bash
+   make live-demo-data
+   ```
+2. **You should see:** page 1 of 4, the evaluation's 19 scenarios with PROVBIND's result for each. Press
+   **Enter** for each next page: the 22 ML-A images, the ML-B windows, and the demo image's SBOM packages.
+3. **Say:** *"95 runs over 19 scenarios: 40 runtime attacks, 25 trust problems, 30 benign runs, all with
+   harmless test code. PROVBIND caught 50 of the 65 attack runs and flagged none of the benign ones."*
+4. After the last page, type `make live-demo-board` again in terminal 2.
+
 ### Step 4: the demo (terminal 1)
 1. Say the opening line: *"PROVBIND builds a rulebook from the image's signed evidence before anything
    runs, then checks every action in the container against it."*
@@ -85,6 +96,19 @@ questions are in `docs/LIVE-DEMO-BRIEFING.md`; the full runbook is `docs/LIVE-DE
 5. Close: *"The numbers are on the slides: one live run is a demonstration, not a measurement."*
 6. **The demo stops by itself** after the last act. To show it again, type the same command again.
 7. To abort in the middle of a run: **Ctrl+C** in terminal 1.
+
+### Step 4b: the log (terminal 2, after the demo)
+1. In terminal 2, press **Ctrl+C**, then type:
+   ```bash
+   make live-demo-log
+   ```
+2. **You should see:** everything the run wrote, one line each: `STEP` lines for the steps, `control` and
+   `verify` for PROVBIND's services, `LOG` for each alert-log record with its hash next to the one before
+   it, and `CHECK ✗ BROKEN at record k=…` then `CHECK ✓ the log verifies again` from the log act.
+3. **Say:** *"Every alert is chained to the one before it by its hash. Change one character and the chain
+   breaks at that record."*
+4. It keeps waiting for new lines: run `make live-demo` again in terminal 1 and the log starts over and
+   scrolls live. On a wide screen you can keep the board and the log side by side the whole time.
 
 ### Step 5: finish
 1. In terminal 1: `make live-demo-stop` (stops PROVBIND's background services).

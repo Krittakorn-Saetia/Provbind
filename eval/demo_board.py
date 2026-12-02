@@ -482,7 +482,7 @@ def step_result(s: State, act: dict) -> tuple[str, str]:
 
 def wrapped(text: str, width: int, lines: int) -> list[str]:
     """text in at most `lines` lines of `width` characters; the last one ends in an ellipsis if cut."""
-    out = textwrap.wrap(text, max(width, 10)) or [""]
+    out = textwrap.wrap(text, max(width, 10), break_on_hyphens=False) or [""]
     if len(out) > lines:
         out = out[:lines]
         out[-1] = out[-1][:max(width - 1, 1)].rstrip() + "…"

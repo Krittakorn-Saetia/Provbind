@@ -201,14 +201,20 @@ demo:  ## the Sprint Handoff §1.1 demo, after make up and make demo-app (needs 
 # The live demo for an audience (docs/LIVE-DEMO.md) keeps its own run folder, never $(PROVBIND_RUN).
 # Its settings are in testbed/live-demo.conf; one given here wins for that run: make live-demo ATTACK=overwrite
 DEMO_RUN ?= ./run-demo
-.PHONY: live-demo live-demo-board live-demo-view live-demo-setup live-demo-check live-demo-settings live-demo-act \
-        live-demo-reset live-demo-stop live-demo-diagnose live-demo-evidence
+.PHONY: live-demo live-demo-board live-demo-log live-demo-data live-demo-view live-demo-setup live-demo-check \
+        live-demo-settings live-demo-act live-demo-reset live-demo-stop live-demo-diagnose live-demo-evidence
 
 live-demo:  ## live demo: about a minute, hands-free; settings in testbed/live-demo.conf (docs/LIVE-DEMO.md)
 	PROVBIND_RUN=$(DEMO_RUN) ./scripts/live-demo.sh run
 
 live-demo-board:  ## live demo: the audience board (what we have, the steps, the log), in a second terminal
 	python3 -m eval.demo_board --run $(DEMO_RUN) --follow
+
+live-demo-log:  ## live demo: the live log (steps, services, every alert-log record with its hash), scrolling
+	python3 -m eval.demo_log --run $(DEMO_RUN) --follow
+
+live-demo-data:  ## live demo: the data we used (scenarios, ML-A images, ML-B windows, the demo SBOM), Enter per page
+	python3 -m eval.demo_data --run $(DEMO_RUN) --step
 
 live-demo-view:  ## live demo: the alert cards screen, in a second terminal (starts over at every run)
 	python3 -m eval.demo_view --run $(DEMO_RUN) --follow

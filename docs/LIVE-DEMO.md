@@ -4,9 +4,16 @@ One command, about a minute, the same every time. It runs on the demo PC (kind, 
 local registry), and everything the audience sees is real: the cluster, the sensor and PROVBIND's
 services. The only exception is plan B, a replay of an earlier run, and the screen says so.
 
-The audience watches one screen while you run the demo in another: the **board** (`make live-demo-board`)
-lists what we have, the steps as they run, the newest alert and the hash-chained log. The older alert
-screen (`make live-demo-view`) shows only the alert cards.
+The audience watches one screen while you run the demo in another. Show them three things, in order:
+1. **The data we used** (`make live-demo-data`): the evaluation's 19 scenarios with PROVBIND's result for
+   each, the 22 images that trained the capability model, the behavioural model's windows, and the demo
+   image's SBOM. Enter turns the page.
+2. **The demo on the board** (`make live-demo-board`): what we have, the steps as they run, the newest
+   alert and the hash-chained log.
+3. **The log** (`make live-demo-log`): everything PROVBIND wrote during the run, one line each, with
+   every alert-log record's hash next to the one before it.
+
+The older alert screen (`make live-demo-view`) shows only the alert cards.
 
 The one-page version, with every setting and the steps from start to finish, is
 `docs/LIVE-DEMO-CHEATSHEET.md`. The briefing (the project, the demo in technical detail, the comparison,
@@ -41,12 +48,18 @@ Rekor log.
 
 ### Every time you show it
 
-1. Open two terminals in `~/Provbind` and run `source .venv/bin/activate` in both.
-2. Terminal 1, the audience's: `make live-demo-board`. Leave it open the whole time and put it on the
-   projector (or `make live-demo-view` for the alert cards only).
-3. Terminal 2: `make live-demo`. It takes about a minute and ends with `done in N s`.
-4. To show it again, run `make live-demo` again. There is nothing to reset in between.
-5. When you are finished: `make live-demo-stop`.
+1. Open two terminals in `~/Provbind` and run `source .venv/bin/activate` in both. Terminal 1 is the
+   audience's, on the projector; terminal 2 is yours.
+2. **The data:** in terminal 1, `make live-demo-data`, and Enter for each of its four pages. The last page
+   reads the newest run folder, so practise once first (Section 4).
+3. **The demo:** in terminal 1, `make live-demo-board`; in terminal 2, `make live-demo`. It takes about a
+   minute and ends with `done in N s`.
+4. **The log:** in terminal 1, Ctrl+C, then `make live-demo-log`. It prints everything the run wrote, then
+   waits for more. On a wide screen, open it in a third terminal beside the board instead, and the log
+   scrolls as the demo runs.
+5. To show it again, run `make live-demo` again. There is nothing to reset in between; the board and the
+   log start over by themselves.
+6. When you are finished: `make live-demo-stop`.
 
 Each `make live-demo`:
 1. Restarts PROVBIND on a fresh run folder. The previous run is kept as `run-demo.<date-time>` for plan B.
@@ -80,6 +93,41 @@ card is left out; from 180 columns the board uses two columns. The board only re
 What it looks like, drawn from a sample run folder (made-up values, not a recorded run):
 `docs/figures/live-demo/board-preview-step3.png` (step 3 running) and
 `docs/figures/live-demo/board-preview-log-act.png` (the log act, with the changed record in red).
+
+### The data screen
+
+`make live-demo-data` shows one page per dataset; Enter turns the page. Every number comes from a file in
+the repository, so it works without the cluster.
+
+| Page | What it shows | From |
+|---|---|---|
+| 1 Scenarios | the evaluation's 19 scenarios, 5 runs each (40 runtime-attack runs, 25 trust-problem runs, 30 benign runs): what each one does and how many of its runs PROVBIND caught or flagged; the three it misses | `testbed/scenarios/`, `docs/figures/data/final-2026-10-09/detection_by_scenario.csv` |
+| 2 Images | ML-A's corpus: 22 images, the capabilities each used under Tetragon, the four that were learned, and one sample row of 46 features | `ml/data/dataset.jsonl` |
+| 3 Windows | ML-B's benign windows of the demo image (261 to train, 113 for the threshold, 140 held out) and one sample window of 20 features | `ml/data/mlb/<digest>/` |
+| 4 The demo image | what the live demo compiled its envelope from: layers, files, the SBOM's packages, with `requestz-helper` marked as the harmless stand-in | the newest `run-demo/envelopes/` |
+
+`python3 -m eval.demo_data --page scenarios` shows one page; without `--step`, all of them at once. Page 1,
+with the real numbers: `docs/figures/live-demo/data-preview-scenarios.png`.
+
+### The live log
+
+`make live-demo-log` prints one line per entry, newest at the bottom:
+
+| Label | What it is | From |
+|---|---|---|
+| `STEP` | the demo's steps: the plan, each step's start, and its end with its result | `logs/demo-steps.jsonl` |
+| `control` | the admission controller: images verified, pods bound, envelopes compiled | `logs/controller.log` |
+| `verify` | the runtime verifier: envelopes loaded | `logs/node.log` |
+| `alerts`, `trust` | the alert engine; the trust loop withdrawing or restoring trust | `logs/alerts.log`, `logs/trust.log` |
+| `LOG` | each record of the hash-chained alert log: `k`, `#hash ← #previous`, the alert, its layer and package | `log/violations.jsonl` |
+| `CHECK` | the log checked after each change: `✗ BROKEN at record k=…` in the log act, then `✓ the log verifies again` | the log screen itself |
+| `falco` | Falco's alerts for the demo app, for comparison | `falco.jsonl` |
+
+The services' lines carry no time of their own: they show when they appeared, and lines from before the
+screen started show none. The alert engine's own line per alert is left out, because the `LOG` line is the
+same alert with its hash. `python3 -m eval.demo_log --run run-demo.<date-time>` prints an earlier run's
+log and stops. What a run's log looks like, drawn from a sample run folder (made-up values):
+`docs/figures/live-demo/log-preview.png`.
 
 ### If the venue has no internet
 
@@ -258,7 +306,7 @@ One live run is a demonstration, not a measurement.
 |---|---|
 | Once on the demo PC | Section 1, *Once, on the demo PC* |
 | The day before | `make live-demo-board` in one terminal, then `make live-demo` twice in the other: the second run proves it repeats. Note the `done in N s`, and try the settings you plan to use |
-| 30 minutes before | `make live-demo-check`, then one `make live-demo`, which also gives plan B a fresh recording |
+| 30 minutes before | `make live-demo-check`, then one `make live-demo`, which also gives plan B a fresh recording and the data screen its last page; page through `make live-demo-data` once |
 | 5 minutes before | Make the board's terminal at least 100 columns by 40 rows (maximised, font about 20 pt) and put it on the projector; keep your terminal on the laptop screen; mute notifications |
 
 `make live-demo-check` only reads. It lists what is ready (✓) and what is missing (!). Optional items (-)
@@ -330,6 +378,8 @@ the restart by itself.
 | `testbed/live-demo.conf` | The settings, with a comment on each |
 | `scripts/live-demo.sh` | `run` (the default), `act NAME`, `check`, `setup`, `settings`, `reset`, `stop`, `diagnose`, `help`. `AUTO=1` skips every pause; `DRY_RUN=1` prints the commands without a cluster |
 | `eval/demo_board.py` | The audience board: what we have, the steps, the newest alert and the log; `--follow` redraws it twice a second and starts over when the run folder is replaced |
+| `eval/demo_data.py` | The data screen: the scenarios, the ML-A and ML-B datasets and the demo image's SBOM, one page each (`--step`) |
+| `eval/demo_log.py` | The live log: the steps, the services' lines, every alert-log record with its hash, and the log check; `--follow` keeps it scrolling |
 | `eval/demo_view.py` | The alert screen: `--follow` live (it starts over when the run folder is replaced), `--replay FILE` for plan B |
 | `run-demo/logs/demo-steps.jsonl` | The script's record of its steps for the board: the plan, then the start and end of each act, with the number of alerts written so far |
 | `eval/live_demo.py` | The presenter terminal's counts and summaries, and the trust act's OSV advisory |
