@@ -169,7 +169,8 @@ def set_note(w: dict, demo: str) -> str:
 
 
 def ordered_sets(sets, demo: str, policy_set: str) -> tuple[list, dict | None]:
-    """The live demo's folder first, then the demo image's others, then the rest; and the live demo's."""
+    """The folder of the live demo's image and policy set first, then that image's others, then the rest;
+    and that first folder. A label only: the live demo runs without ML-B (scripts/live-demo.sh)."""
     first = matching_set(sets, demo, policy_set)
     return sorted(sets, key=lambda w: (w is not first, w["hex"] != demo, w["label"])), first
 
@@ -379,7 +380,7 @@ def windows_page(width: int, colour: bool, folder: Path = WINDOWS, run: Path | N
     for w in ordered:
         lines += para(f"{w['label']} ({set_note(w, demo)}): {w['train']} windows to train, {w['validation']} to set "
                       f"the threshold, {w['heldout']} held out (a second run, an hour later)"
-                      + ("  ← the live demo's" if w is first else ""), width, colour)
+                      + ("  ← same image and settings as the demo" if w is first else ""), width, colour)
     lines += para(f"a window: one process's conforming events over up to 30 s; the Isolation Forest scores "
                   f"its {(first or ordered[0])['features']} features", width, colour)
     sample = read_jsonl((first or ordered[0])["path"] / "train.jsonl", limit=1)
@@ -510,7 +511,7 @@ def side_panel(width: int, colour: bool, run: Path, corpus: Path = CORPUS, folde
         lines.append(paint(fit(f"   {'folder':<{name_w}}{'windows':<{count_w}}whose", width), "label", colour))
         for w, c in zip(ordered, counts):
             row = fit(f"   {w['label']:<{name_w}}{c:<{count_w}}{set_note(w, demo)}", width)
-            mark = "  ← the live demo's" if w is first and len(row) + 19 <= width else ""
+            mark = "  ← same image and settings as the demo" if w is first and len(row) + 39 <= width else ""
             lines.append(paint(row, "plain" if w is first or not first else "dim", colour) + paint(mark, "high", colour))
         lines += para(f"windows: to train · to set the threshold · held out (a second run, an hour later); "
                       f"{(first or ordered[0])['features']} features each, scored by an Isolation Forest", width, colour)

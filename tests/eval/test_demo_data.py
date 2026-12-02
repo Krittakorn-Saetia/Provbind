@@ -207,7 +207,8 @@ def test_each_window_folder_shows_apart_the_live_demos_first(tmp_path):
     assert "another build of the demo app, original policies" in folders[2]
     beside = dd.side_panel(125, False, run, folder=mlb)
     rows = [line for line in beside if "…" in line and "·" in line]
-    assert rows[0].split()[:6] == ["fcca765f26c4…-opt", "162", "·", "70", "·", "55"] and "← the live demo's" in rows[0]
+    assert rows[0].split()[:6] == ["fcca765f26c4…-opt", "162", "·", "70", "·", "55"]
+    assert "← same image and settings as the demo" in rows[0]
     assert "1076" not in text(beside)                                            # no total across the folders
     page = text(dd.windows_page(120, False, mlb, run))
     assert page.index("fcca765f26c4…-opt") < page.index("fcca765f26c4… (") < page.index("4ce219578835…")
